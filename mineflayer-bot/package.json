@@ -26,7 +26,7 @@
     "minecraft-data": "^3.119.0",
     "minecraft-protocol": "^1.68.0",
     "minecraft-protocol-forge": "^1.0.0",
-    "mineflayer": "^4.39.0",
+    "mineflayer": "^4.39.1",
     "mineflayer-collectblock": "^1.6.0",
     "mineflayer-pathfinder": "^2.4.5"
   },
