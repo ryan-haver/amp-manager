@@ -334,6 +334,9 @@ export const SOURCE_ZOMBOID_LOG_RULES: LogPatternRule[] = [
  */
 export const MAX_PLUGIN_SOURCE_BYTES = 8 * 1024 * 1024;
 
+/** First 16 bytes of every SQLite 3 database file (DayZ and Project Zomboid `players.db`). */
+const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
+
 /** Read a bounded prefix only for save signatures. Never parse partial plugin metadata. */
 function readSource(filePath: string, headerOnly = false): Buffer {
   const fd = fs.openSync(filePath, "r");
@@ -385,7 +388,12 @@ export class SourceZomboidAdapter implements IGameAdapter {
     const directModules = new Set([
       "srcdsmodule",
       "rust",
+      "rustmodule",
       "projectzomboid",
+      "projectzomboidmodule",
+      "dayzmodule",
+      "cs2module",
+      "gmodmodule",
     ]);
 
     const rawModule = (instance.module ?? "").trim().toLowerCase();
@@ -409,11 +417,15 @@ export class SourceZomboidAdapter implements IGameAdapter {
       return false;
     }
 
+    // Game names may run straight into an AMP suffix or instance number ("CS2Server01",
+    // "DayZ01", "ProjectZomboidModule"). Only those suffixes are accepted, so a longer
+    // unrelated word ("Rusty", "DayZero") still does not match.
+    const tail = String.raw`(?:[\s_-]*(?:server|module|dedicated|ds))*[\s_-]*\d*\b`;
+    const game = (name: string) => new RegExp(String.raw`\b${name}${tail}`, "i");
     const matchPatterns: RegExp[] = [
-      /\bproject\s*zomboid\b/i,
-      /\bzomboid\b/i,
+      game(String.raw`(?:project[\s_-]*)?zomboid`),
       /\bpzserver\b/i,
-      /\brust\b/i,
+      game("rust"),
       /\brustdedicated\b/i,
       // "Oxide" and "Carbon" are ordinary words ("Carbon Copy Terraria", "Nitrous Oxide
       // Racing"): on their own they say nothing. They identify a Rust server next to "Rust"
@@ -421,15 +433,15 @@ export class SourceZomboidAdapter implements IGameAdapter {
       /\b(?:oxide|carbon)[\s._-]*(?:mod|rust)\b/i,
       /\bumod\b/i,
       /\bcounter[\s-]*strike\b/i,
-      /\bcs2\b/i,
+      game("cs2"),
       /\bcsgo\b/i,
       /\bcs:go\b/i,
       /\bgarry'?s\s*mod\b/i,
       /\bgarrysmod\b/i,
-      /\bgmod\b/i,
+      game("gmod"),
       /\bteam\s*fortress(?:\s*2)?\b/i,
       /\btf2\b/i,
-      /\bdayz\b/i,
+      game("dayz"),
       /\bdayzserver\b/i,
       /\barma\s*3\b/i,
       /\barma3\b/i,
@@ -566,6 +578,9 @@ export class SourceZomboidAdapter implements IGameAdapter {
     const zomboidMods: ZomboidModInfo[] = [];
     const oxidePlugins: OxidePluginInfo[] = [];
     const damaged = new Set<string>();
+    const pendingZomboid: Array<{ parsed: ZomboidModInfo; sizeBytes: number; sha256: string }> = [];
+    const pzIdsByModDir = new Map<string, Set<string>>();
+    const pzVariants = new Map<string, { info: ZomboidModInfo; metadata: ModOrPluginMetadata }>();
     const modTarget = (mod: ZomboidModInfo) => path.resolve(mod.modDir) === resolvedDir ? mod.filePath : mod.modDir;
 
     for (const filePath of discoveredFiles) {
@@ -587,25 +602,12 @@ export class SourceZomboidAdapter implements IGameAdapter {
       const content = bytes.toString("utf8");
       const hash = crypto.createHash("sha256").update(bytes).digest("hex");
       if (lowerBase === "mod.info") {
-        const parsedPz = this.zomboidMetadata(content, filePath, resolvedDir);
-        zomboidMods.push(parsedPz);
-        const targetPath = modTarget(parsedPz);
-
-        mods.push({
-          id: parsedPz.id,
-          name: parsedPz.name,
-          version: parsedPz.version,
-          fileName: path.basename(targetPath),
-          filePath: targetPath,
-          sizeBytes: bytes.length,
-          sha256: hash,
-          loader: "zomboid",
-          environment: "both",
-          dependencies: parsedPz.requires.map((reqId) => ({
-            modId: reqId,
-            mandatory: true,
-          })),
-        });
+        const parsed = this.zomboidMetadata(content, filePath, resolvedDir);
+        const dirKey = path.resolve(parsed.modDir);
+        const ids = pzIdsByModDir.get(dirKey) ?? new Set<string>();
+        ids.add(parsed.id.toLowerCase());
+        pzIdsByModDir.set(dirKey, ids);
+        pendingZomboid.push({ parsed, sizeBytes: bytes.length, sha256: hash });
       } else if (ext === ".cs") {
         const parsedOxide = this.oxideMetadata(content, filePath);
         if (!parsedOxide.hasPluginClass) {
@@ -683,11 +685,58 @@ export class SourceZomboidAdapter implements IGameAdapter {
       }
     }
 
+    for (const { parsed: parsedPz, sizeBytes, sha256 } of pendingZomboid) {
+      // Only promote <Mod>/<build>/mod.info to <Mod> when every mod.info under <Mod> belongs
+      // to the same mod ID. A parent folder containing distinct mod IDs keeps each build
+      // subfolder isolated so quarantining one duplicate never moves another mod's only copy.
+      const promotedKey = path.resolve(parsedPz.modDir);
+      const sharedMultiIdParent = pzIdsByModDir.get(promotedKey)!.size > 1;
+      if (sharedMultiIdParent) {
+        parsedPz.modDir = path.dirname(parsedPz.filePath);
+      }
+      const variantKey = `${path.resolve(parsedPz.modDir)}\0${parsedPz.id.toLowerCase()}`;
+      const first = pzVariants.get(variantKey);
+      if (first) {
+        for (const req of parsedPz.requires) {
+          if (first.info.requires.some(known => known.toLowerCase() === req.toLowerCase())) continue;
+          first.info.requires.push(req);
+          first.metadata.dependencies.push({ modId: req, mandatory: true });
+        }
+        first.info.tiledefs.push(...parsedPz.tiledefs);
+        continue;
+      }
+      zomboidMods.push(parsedPz);
+      const targetPath =
+        sharedMultiIdParent && path.resolve(parsedPz.modDir) === promotedKey
+          ? parsedPz.filePath
+          : modTarget(parsedPz);
+
+      const metadata: ModOrPluginMetadata = {
+        id: parsedPz.id,
+        name: parsedPz.name,
+        version: parsedPz.version,
+        fileName: path.basename(targetPath),
+        filePath: targetPath,
+        sizeBytes,
+        sha256,
+        loader: "zomboid",
+        environment: "both",
+        dependencies: parsedPz.requires.map((reqId) => ({
+          modId: reqId,
+          mandatory: true,
+        })),
+      };
+      pzVariants.set(variantKey, { info: parsedPz, metadata });
+      mods.push(metadata);
+    }
+
     // 1. Detect Duplicate Mod/Plugin IDs across all scanned mods/plugins
     const byId = new Map<string, ModOrPluginMetadata[]>();
     for (const mod of mods) {
       if (damaged.has(mod.filePath)) continue;
-      const key = `${mod.loader}:${mod.id.toLowerCase()}`;
+      // Oxide and Carbon load the same Rust plugins: one copy in each folder is a duplicate.
+      const family = mod.loader === "carbon" ? "oxide" : mod.loader;
+      const key = `${family}:${mod.id.toLowerCase()}`;
       const list = byId.get(key) ?? [];
       list.push(mod);
       byId.set(key, list);
@@ -893,6 +942,9 @@ export class SourceZomboidAdapter implements IGameAdapter {
 
       // Policy is "keep_newest" or "keep_oldest" - or "quarantine_all_conflicting" on a
       // duplicate, which also keeps the newest copy: removing every copy would uninstall the mod.
+      // These policies choose between copies of one mod and act on nothing else: a tiledef
+      // collision is two different maps, and a "corrupt" Oxide plugin is a source heuristic, so
+      // both stay for an explicit quarantine_all_conflicting decision.
       if (conflict.type === "duplicate_id") {
         const candidateMods = duplicateCopies(conflict.files);
 
@@ -921,19 +973,6 @@ export class SourceZomboidAdapter implements IGameAdapter {
             resolvedConflicts++;
             continue;
           }
-        }
-      }
-
-      if (
-        (conflict.type === "corrupt_archive" ||
-          conflict.type === "mixin_collision" ||
-          conflict.type === "harmony_collision" ||
-          conflict.type === "load_order") &&
-        conflict.targetFileToQuarantine
-      ) {
-        if (moveTarget(conflict.targetFileToQuarantine, conflict.description)) {
-          resolvedConflicts++;
-          continue;
         }
       }
 
@@ -992,9 +1031,11 @@ export class SourceZomboidAdapter implements IGameAdapter {
     }
 
     const result = (detectedSaveFormat: string) => ({ valid: issues.length === 0, issues, detectedSaveFormat });
-    const check = (file: string, label: string) => {
+    const check = (file: string, label: string, sqlite = false) => {
       if (!fs.statSync(file).size) {
         issues.push(`${label} is empty (0 bytes).`);
+      } else if (sqlite && !readSource(file, true).subarray(0, SQLITE_HEADER.length).equals(SQLITE_HEADER)) {
+        issues.push(`${label} is not a SQLite database (missing 'SQLite format 3' header).`);
       } else if (this.isFileMarkedCorrupt(file)) {
         issues.push(`${label} has a corrupt header.`);
       }
@@ -1031,8 +1072,14 @@ export class SourceZomboidAdapter implements IGameAdapter {
         issues.push("DayZ persistence directory is missing required types.bin file.");
       }
       for (const name of files) {
-        if (dayzMarker.test(name) || name.toLowerCase() === "players.db") {
-          check(path.join(directory, name), `DayZ persistence file "${name}"`);
+        if (dayzMarker.test(name)) check(path.join(directory, name), `DayZ persistence file "${name}"`);
+      }
+      // storage_1/players.db sits beside storage_1/data/, not inside it.
+      const databases: Array<[string, string[]]> = [[resolvedPath, names]];
+      if (nestedDayZ) databases.push([directory, nested]);
+      for (const [dir, list] of databases) {
+        for (const name of list) {
+          if (name.toLowerCase() === "players.db") check(path.join(dir, name), `DayZ player database "${name}"`, true);
         }
       }
       return result("dayz");
@@ -1055,7 +1102,7 @@ export class SourceZomboidAdapter implements IGameAdapter {
 
   /**
    * Validates Project Zomboid `servertest.ini` (`Mods=` & `WorkshopItems=` semicolon lists),
-   * `SandboxVars.lua`, and Source Engine `server.cfg`.
+   * `SandboxVars.lua`, DayZ `serverDZ.cfg`, and Source Engine `server.cfg`.
    */
   public async validateConfig(
     filePath: string,
@@ -1135,7 +1182,10 @@ export class SourceZomboidAdapter implements IGameAdapter {
       return report;
     }
 
-    // 2. Source Engine server.cfg
+    // 2. DayZ serverDZ.cfg (`key = value;` and class blocks), then Source Engine server.cfg
+    if (ext === ".cfg" && (baseName.startsWith("serverdz") || /^\s*class\s+Missions\b/m.test(content))) {
+      return this.validateDayZServerCfg(filePath, content);
+    }
     if (ext === ".cfg") {
       return this.validateSourceServerCfg(filePath, content);
     }
@@ -1187,14 +1237,18 @@ export class SourceZomboidAdapter implements IGameAdapter {
 
       // A suggested replacement must itself be valid. Preserve the spelling
       // of the first valid occurrence when removing case-insensitive duplicates.
+      // Mod IDs may contain spaces ("Authentic Z - Current"); only the delimiter ends one. Build 42
+      // writes them as "\ModId": that is kept (and only noted), never dropped from the suggestion.
       const valid = new Map<string, string>();
       const malformed = new Set<string>();
       const duplicates = new Set<string>();
+      const prefixed = new Set<string>();
       for (const part of value.split(/[;,]/)) {
         const token = part.trim();
         if (!token) continue;
-        const id = token.toLowerCase();
-        if (workshop ? !/^\d+$/.test(token) : /[\s/\\"'<>|?*]/.test(token)) {
+        const id = token.replace(/^\\+/, "").toLowerCase();
+        if (!workshop && id !== token.toLowerCase()) prefixed.add(token);
+        if (workshop && !/^\d+$/.test(token)) {
           malformed.add(token);
         } else if (valid.has(id)) {
           duplicates.add(token);
@@ -1209,6 +1263,12 @@ export class SourceZomboidAdapter implements IGameAdapter {
           key, value, severity: "High",
           message: `Invalid Project Zomboid ${key}= list: ${problems.join("; ")}.`,
           suggestedValue: [...valid.values()].join(";"),
+        });
+      }
+      if (prefixed.size) {
+        report.issues.push({
+          key, value: [...prefixed], severity: "Low",
+          message: `Mods= entries ${[...prefixed].join(", ")} use the Build 42 '\\' prefix. Build 41 servers expect plain mod IDs.`,
         });
       }
     }
@@ -1500,7 +1560,11 @@ export class SourceZomboidAdapter implements IGameAdapter {
   }
 
   private zomboidMetadata(content: string, filePath: string, rootModsDir?: string): ZomboidModInfo {
-    const modDir = path.dirname(filePath);
+    // Build 42 layout: <Mod>/<build>/mod.info (e.g. Foo/42/mod.info) and <Mod>/common/ belong to <Mod>.
+    const infoDir = path.dirname(filePath);
+    const buildFolder = /^(?:\d{1,3}(?:\.\d+)*|common)$/i.test(path.basename(infoDir)) &&
+      (!rootModsDir || path.resolve(infoDir) !== path.resolve(rootModsDir));
+    const modDir = buildFolder ? path.dirname(infoDir) : infoDir;
     const fallbackId =
       rootModsDir && path.resolve(modDir) !== path.resolve(rootModsDir)
         ? path.basename(modDir)
@@ -1508,7 +1572,8 @@ export class SourceZomboidAdapter implements IGameAdapter {
 
     let id = fallbackId;
     let name = fallbackId;
-    let version = "1.0.0";
+    // No invented version: unversioned copies must not look comparable to keep_newest.
+    let version = "";
     let description: string | undefined;
     let poster: string | undefined;
     const requires: string[] = [];
@@ -1791,18 +1856,108 @@ export class SourceZomboidAdapter implements IGameAdapter {
     };
   }
 
+  private validateDayZServerCfg(filePath: string, content: string): ConfigValidationReport {
+    const issues: ConfigValidationIssue[] = [];
+    const parsedData: Record<string, unknown> = Object.create(null);
+    const syntax = (message: string) => {
+      issues.push({ key: "$syntax", value: null, severity: "Critical", message });
+    };
+    const classes: string[] = [];
+    let statement = "";
+    let quoted = false;
+    let arrays = 0;
+    const finish = () => {
+      const text = statement.trim();
+      statement = "";
+      if (!text) return;
+      const match = /^([A-Za-z_]\w*(?:\[\])?)\s*=\s*([\s\S]+)$/.exec(text);
+      if (!match || /\n\s*[A-Za-z_]\w*(?:\[\])?\s*=/.test(match[2])) {
+        syntax(`Malformed serverDZ.cfg statement '${text}' (expected 'key = value;' with a closing ';').`);
+        return;
+      }
+      const raw = match[2].trim();
+      parsedData[[...classes, match[1]].join(".")] = /^"[^"]*"$/.test(raw)
+        ? raw.slice(1, -1)
+        : /^[+-]?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : raw;
+    };
+
+    for (let i = 0; i < content.length; i++) {
+      const ch = content[i];
+      if (quoted || ch === '"') {
+        quoted = quoted ? ch !== '"' : true;
+        statement += ch;
+        continue;
+      }
+      if (ch === "/" && (content[i + 1] === "/" || content[i + 1] === "*")) {
+        const end = content.indexOf(content[i + 1] === "/" ? "\n" : "*/", i + 2);
+        i = end === -1 ? content.length : end + (content[i + 1] === "/" ? 0 : 1);
+        continue;
+      }
+      if (ch === "{") {
+        const header = /^class\s+([A-Za-z_]\w*)(?:\s*:\s*[A-Za-z_]\w*)?$/.exec(statement.trim());
+        if (header) {
+          classes.push(header[1]);
+          statement = "";
+          continue;
+        }
+        arrays++;
+      } else if (ch === "}" && !arrays) {
+        if (statement.trim()) syntax(`Missing ';' after '${statement.trim()}' in serverDZ.cfg.`);
+        statement = "";
+        if (!classes.pop()) syntax("Unbalanced '}' in serverDZ.cfg.");
+        continue;
+      } else if (ch === "}") {
+        arrays--;
+      } else if (ch === ";" && !arrays) {
+        finish();
+        continue;
+      }
+      statement += ch;
+    }
+    if (quoted) syntax("Unclosed quote in serverDZ.cfg.");
+    else if (statement.trim()) syntax(`Missing ';' after '${statement.trim()}' in serverDZ.cfg.`);
+    if (classes.length) syntax(`Unclosed class block '${classes.join(".")}' in serverDZ.cfg.`);
+
+    const integer = (value: unknown, min: number, max: number) =>
+      Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+    for (const [key, value] of Object.entries(parsedData)) {
+      const name = key.slice(key.lastIndexOf(".") + 1);
+      if (/port$/i.test(name) && !integer(value, 1, 65535)) {
+        issues.push({
+          key, value, severity: "High", suggestedValue: 27016,
+          message: `DayZ ${key} must be a port number between 1 and 65535.`,
+        });
+      }
+      if (/^maxPlayers$/i.test(name) && !integer(value, 1, 255)) {
+        issues.push({
+          key, value, severity: "Medium", suggestedValue: 60,
+          message: "DayZ maxPlayers must be a whole number between 1 and 255.",
+        });
+      }
+    }
+    return { filePath, format: "ini", valid: !hasBlockingConfigIssue(issues), parsedData, issues };
+  }
+
   private checkCSharpBalancedBraces(content: string): boolean {
     let depth = 0;
+    // '"' or "'" for a regular literal, "@" for a verbatim string (no escapes, "" is a quote).
     let quote = "";
     let inLineComment = false;
     let inBlockComment = false;
+    let lineStart = true;
+    // `#if CARBON` / `#else` / `#endif` carry one class header per loader: only the braces of
+    // the first branch count, and the depth it reached is restored at `#endif`.
+    const conditionals: Array<{ start: number; end?: number }> = [];
 
     for (let i = 0; i < content.length; i++) {
       const ch = content[i];
       const next = content[i + 1];
 
       if (inLineComment) {
-        if (ch === "\n") inLineComment = false;
+        if (ch === "\n") {
+          inLineComment = false;
+          lineStart = true;
+        }
         continue;
       }
       if (inBlockComment) {
@@ -1812,12 +1967,43 @@ export class SourceZomboidAdapter implements IGameAdapter {
         }
         continue;
       }
+      if (quote === "@") {
+        if (ch === '"') {
+          if (next === '"') i++;
+          else quote = "";
+        }
+        continue;
+      }
       if (quote) {
         if (ch === "\\" && next) {
           i++;
           continue;
         }
         if (ch === quote) quote = "";
+        continue;
+      }
+
+      const atLineStart = lineStart;
+      lineStart = ch === "\n" || (lineStart && /\s/.test(ch));
+      if (atLineStart && ch === "#") {
+        const directive = /^#[ \t]*(if|elif|else|endif)\b/.exec(content.slice(i, i + 12))?.[1];
+        const open = conditionals[conditionals.length - 1];
+        if (directive === "if") {
+          conditionals.push({ start: depth });
+        } else if (directive === "endif") {
+          conditionals.pop();
+          if (open?.end !== undefined) depth = open.end;
+        } else if (directive && open) {
+          open.end ??= depth;
+          depth = open.start;
+        }
+        // The rest of any directive line (#region, #pragma ...) holds no code.
+        inLineComment = true;
+        continue;
+      }
+      if (ch === "@" && (next === '"' || (next === "$" && content[i + 2] === '"'))) {
+        quote = "@";
+        i += next === '"' ? 1 : 2;
         continue;
       }
 

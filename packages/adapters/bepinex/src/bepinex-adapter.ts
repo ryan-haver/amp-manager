@@ -225,6 +225,24 @@ const ENGINE_NAMESPACE_PREFIXES = new Set([
   "zrpkg",
   "game",
   "fejdstartup",
+  // Valheim game classes
+  "player",
+  "character",
+  "humanoid",
+  "znetscene",
+  "objectdb",
+  "zonesystem",
+  "inventory",
+  // V Rising (IL2CPP) game and interop namespaces
+  "projectm",
+  "stunlock",
+  "il2cppinterop",
+  "il2cppsystem",
+  // 7 Days to Die game classes
+  "gamemanager",
+  "world",
+  "entityalive",
+  "xmlpatcher",
 ]);
 
 function extractDotNetAssembliesFromText(text: string): string[] {
@@ -533,10 +551,15 @@ export class BepInExAdapter implements IGameAdapter {
   ): boolean {
     const directModules = new Set([
       "valheim",
+      "valheimmodule",
       "sevendays",
+      "sevendaysmodule",
+      "sevendaystodie",
       "7daystodie",
       "7dtd",
       "vrising",
+      "vrisingmodule",
+      "lethalcompanymodule",
       "bepinex",
     ]);
 
@@ -562,14 +585,19 @@ export class BepInExAdapter implements IGameAdapter {
       return false;
     }
 
+    // Game names may run straight into an AMP suffix or instance number ("ValheimPlus01",
+    // "VRisingServer01", "SevenDaysModule"). Only those suffixes are accepted, so a longer
+    // unrelated word ("Valheimer", "VRisingStar") still does not match.
+    const tail = String.raw`(?:[\s_-]*(?:plus|server|module|dedicated|ds))*[\s_-]*\d*\b`;
+    const game = (name: string) => new RegExp(String.raw`\b${name}${tail}`, "i");
     const matchPatterns = [
-      /\bvalheim(?:\s*plus)?\b/i,
-      /\bv[\s_-]?rising\b/i,
-      /\b7\s*days\s*to\s*die\b/i,
-      /\b(?:7dtd|sevendays|7days)\b/i,
+      game(String.raw`valheim`),
+      game(String.raw`v[\s_-]?rising`),
+      game(String.raw`7[\s_-]*days[\s_-]*to[\s_-]*die`),
+      game(String.raw`(?:7dtd|sevendays(?:todie)?|7days)`),
       /\brisk\s*of\s*rain\s*2?\b/i,
       /\bror2\b/i,
-      /\blethal[\s_-]?company\b/i,
+      game(String.raw`lethal[\s_-]?company`),
       /\bcore[\s_-]?keeper\b/i,
       /\bsubnautica\b/i,
       /\bnitrox\b/i,
@@ -685,13 +713,16 @@ export class BepInExAdapter implements IGameAdapter {
       };
 
       let manifest: ThunderstoreManifest | null = null;
+      // A 7 Days to Die modlet (ModInfo.xml) is loaded by the game itself, not BepInEx, and is
+      // never published on Thunderstore: "generic" keeps update checks from querying it there.
+      const thunderstore = descriptor.toLowerCase() === "manifest.json";
       let id: string;
       let name: string;
       let author: string | undefined;
       let version: string;
       let description: string;
       const dependencies: ModOrPluginMetadata["dependencies"] = [];
-      if (descriptor.toLowerCase() === "manifest.json") {
+      if (thunderstore) {
         manifest = parseManifest(bytes);
         const parsedFolder = parseThunderstoreDependency(folderName);
         const rawName = manifest.name?.trim() || parsedFolder.name;
@@ -728,7 +759,8 @@ export class BepInExAdapter implements IGameAdapter {
         metadata: {
           id, name, version, fileName: folderName, filePath: folder, sizeBytes,
           sha256: primaryHash ?? crypto.createHash("sha256").update(bytes).digest("hex"),
-          loader: "bepinex", environment: detectModEnvironment(manifest, name, description, folderName),
+          loader: thunderstore ? "bepinex" : "generic",
+          environment: detectModEnvironment(manifest, name, description, folderName),
           authors: author ? [author] : undefined, dependencies,
         },
         aliases: [...aliases], corruptDlls,
@@ -1107,7 +1139,7 @@ export class BepInExAdapter implements IGameAdapter {
 
   /**
    * Validates Valheim worlds (.db + .fwl pair consistency),
-   * V Rising (AutoSave_*.save.gz), and 7 Days to Die (main.ttw + players.xml).
+   * V Rising (AutoSave_*.save.gz or uncompressed .save), and 7 Days to Die (main.ttw; players.xml optional).
    */
   public async validateSave(
     savePath: string,
@@ -1156,13 +1188,16 @@ export class BepInExAdapter implements IGameAdapter {
           formats.add("7dtd");
           sevenDays.add(name.toLowerCase());
           if (fs.statSync(file).size === 0) issues.push(`7 Days to Die '${name}' file is 0 bytes (corrupt).`);
-        } else if (/\.save\.gz$/i.test(name)) {
+        } else if (/\.save(?:\.gz)?$/i.test(name)) {
           formats.add("vrising");
-          const label = `V Rising save archive '${name}'`;
+          const compressed = /\.gz$/i.test(name);
+          const label = `V Rising save ${compressed ? "archive" : "file"} '${name}'`;
           if (fs.statSync(file).size === 0) {
             issues.push(label + " is 0 bytes (corrupt/empty).");
             continue;
           }
+          // Newer V Rising builds write uncompressed .save files; only size can be checked.
+          if (!compressed) continue;
           const verification = await verifyGzipFile(file, maxInflatedBytes);
           switch (verification.status) {
             case "unreadable":
@@ -1187,12 +1222,12 @@ export class BepInExAdapter implements IGameAdapter {
           if (!pair.has(ext)) issues.push(`Valheim world '${world}' is missing '${world}${ext}' in ${dir}.`);
         }
       }
-      if (sevenDays.size) {
-        for (const name of ["main.ttw", "players.xml"]) {
-          if (!sevenDays.has(name)) issues.push(`7 Days to Die save is missing required '${name}' in ${dir}.`);
-        }
+      // A brand-new 7DTD world has main.ttw before any player joined, so players.xml is optional.
+      if (sevenDays.size && !sevenDays.has("main.ttw")) {
+        issues.push(`7 Days to Die save is missing required 'main.ttw' in ${dir}.`);
       }
-      if (!single && depth < 2) {
+      // Depth 3 reaches V Rising worlds from the server data root: save-data/Saves/v3/<world>/.
+      if (!single && depth < 3) {
         for (const entry of entries) {
           if (entry.isDirectory()) await inspectDirectory(path.join(dir, entry.name), depth + 1);
         }
@@ -1208,14 +1243,20 @@ export class BepInExAdapter implements IGameAdapter {
   }
 
   /**
-   * Validates BepInEx .cfg files and 7 Days to Die serverconfig.xml
-   * (checking port numbers, world sizes, and malformed XML/CFG sections).
+   * Validates BepInEx .cfg files, 7 Days to Die serverconfig.xml, and JSON/YAML configs such as
+   * V Rising ServerHostSettings.json (checking ports, player limits, world sizes and syntax).
    */
   public async validateConfig(
     filePath: string,
     content: string
   ): Promise<ConfigValidationReport> {
     const lowerPath = filePath.toLowerCase();
+    // V Rising ServerHostSettings.json / ServerGameSettings.json and JSON or YAML mod configs
+    // are structured documents, not BepInEx `key = value` files.
+    const structured = /\.jsonc?$/.test(lowerPath) ? "json" : /\.ya?ml$/.test(lowerPath) ? "yaml" : undefined;
+    if (structured) {
+      return this.validateStructuredConfig(filePath, content, structured);
+    }
     const isXml =
       lowerPath.endsWith(".xml") ||
       content.trimStart().startsWith("<?xml") ||
@@ -1244,6 +1285,18 @@ export class BepInExAdapter implements IGameAdapter {
     const results: import("@amp-manager/types").ModUpdateResult[] = [];
 
     for (const mod of mods) {
+      if (mod.loader === "generic") {
+        // 7 Days to Die modlets: no registry exists, so no request is sent for them.
+        results.push({
+          modId: mod.id,
+          currentVersion: mod.version,
+          latestVersion: "unknown",
+          updateAvailable: false,
+          status: "unknown",
+          error: `'${mod.name}' is a 7 Days to Die modlet, which is not published on Thunderstore; update status is unknown`,
+        });
+        continue;
+      }
       const { namespace, name } = this.resolveThunderstoreCoordinates(mod);
       const url = `${this.thunderstoreBaseUrl}/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/`;
 
@@ -1516,6 +1569,57 @@ export class BepInExAdapter implements IGameAdapter {
     // Section aliases win if a setting has exactly the same name as its section.
     for (const [name, data] of sections) parsedData[name] = data;
     return { filePath, format: "ini", valid: !issues.length, parsedData, issues };
+  }
+
+  private validateStructuredConfig(
+    filePath: string,
+    content: string,
+    format: "json" | "yaml"
+  ): ConfigValidationReport {
+    const issues: ConfigValidationIssue[] = [];
+    const label = format.toUpperCase();
+    const failed = (issue: ConfigValidationIssue): ConfigValidationReport =>
+      ({ filePath, format, valid: false, parsedData: Object.create(null), issues: [issue] });
+    if (!content.trim()) {
+      return failed({ key: "file", value: "", severity: "High", message: `${label} configuration file is empty.` });
+    }
+    let parsedData: Record<string, unknown>;
+    try {
+      // ConfigEngine rejects JSON and YAML documents whose root is not an object/mapping.
+      parsedData = new ConfigEngine().parse(content, format);
+    } catch (error) {
+      return failed({
+        key: "$syntax", value: null, severity: "Critical",
+        message: `Invalid ${label} configuration: ${(error as Error).message}`,
+      });
+    }
+
+    // V Rising ServerHostSettings.json: Port, QueryPort, Rcon.Port, MaxConnectedUsers/Admins.
+    const visit = (value: unknown, keyPath: string, key: string): void => {
+      if (PORT_KEY.test(key) && !validNumber(value, 1, 65535)) {
+        issues.push({
+          key: keyPath, value, severity: "High",
+          message: `Invalid port for '${keyPath}'. Use an integer between 1 and 65535.`, suggestedValue: 9876,
+        });
+        return;
+      }
+      const players = /^Max(?:Connected)?(Users|Players|Admins)$/i.exec(key);
+      const min = players?.[1].toLowerCase() === "admins" ? 0 : 1;
+      if (players && !validNumber(value, min, 128)) {
+        issues.push({
+          key: keyPath, value, severity: "Medium",
+          message: `'${keyPath}' must be an integer between ${min} and 128.`, suggestedValue: min ? 40 : 4,
+        });
+        return;
+      }
+      if (value !== null && typeof value === "object") {
+        for (const [childKey, child] of Object.entries(value)) {
+          visit(child, keyPath ? `${keyPath}.${childKey}` : childKey, childKey);
+        }
+      }
+    };
+    visit(parsedData, "", "");
+    return { filePath, format, valid: !issues.length, parsedData, issues };
   }
 
   private validateSevenDaysXmlConfig(

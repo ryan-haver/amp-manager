@@ -88,7 +88,7 @@ export class ConfigEngine {
     if (ext === ".json" || ext === ".jsonc") {
       return "json";
     }
-    if (ext === ".xml" || lower.endsWith("dedicated.cfg") || lower === "serverconfig.xml") {
+    if (ext === ".xml" || ext === ".sbc" || ext === ".sbs" || lower.endsWith("dedicated.cfg") || lower === "serverconfig.xml") {
       return "xml";
     }
     if (ext === ".lua") {

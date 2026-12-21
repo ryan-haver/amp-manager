@@ -463,11 +463,14 @@ interface ParsedForgeToml {
     version: string;
     displayName: string;
     authors?: string[];
+    clientSideOnly?: boolean;
+    serverSideOnly?: boolean;
   }>;
   dependencies: Array<{
     ownerModId?: string;
     modId: string;
     mandatory: boolean;
+    incompatible?: boolean;
     versionRange?: string;
     side?: string;
   }>;
@@ -509,6 +512,8 @@ export function parseModsToml(tomlContent: string): ParsedForgeToml {
         version: currentMod.version || "0.0.0",
         displayName: currentMod.displayName || currentMod.modId,
         authors,
+        clientSideOnly: currentMod.clientSideOnly === "true" || undefined,
+        serverSideOnly: currentMod.serverSideOnly === "true" || undefined,
       });
     }
     currentMod = null;
@@ -518,11 +523,17 @@ export function parseModsToml(tomlContent: string): ParsedForgeToml {
     if (currentDep && currentDep.modId) {
       const mandatoryRaw = (currentDep.mandatory ?? "").toLowerCase();
       const typeRaw = (currentDep.type ?? "").toLowerCase();
-      const mandatory = mandatoryRaw === "true" || typeRaw === "required";
+      if (typeRaw === "discouraged") {
+        currentDep = null;
+        return;
+      }
+      const incompatible = typeRaw === "incompatible";
+      const mandatory = !incompatible && (mandatoryRaw === "true" || typeRaw === "required");
       result.dependencies.push({
         ownerModId: currentDepOwner,
         modId: currentDep.modId,
         mandatory,
+        ...(incompatible ? { incompatible: true } : {}),
         versionRange: currentDep.versionRange || undefined,
         side: currentDep.side ? currentDep.side.toUpperCase() : undefined,
       });
@@ -595,11 +606,11 @@ export function parseModsToml(tomlContent: string): ParsedForgeToml {
     const rawVal = commentFree.slice(eqIdx + 1).trim();
     const val = unquoteTomlValue(rawVal);
 
-    if (currentSection === "root" || currentSection === "mods") {
+    if (currentSection === "root") {
       if (key === "clientSideOnly" && val.toLowerCase() === "true") result.clientSideOnly = true;
       if (key === "serverSideOnly" && val.toLowerCase() === "true") result.serverSideOnly = true;
+      if (key === "loaderVersion") result.loaderVersion = val;
     }
-    if (currentSection === "root" && key === "loaderVersion") result.loaderVersion = val;
     if (currentMod) currentMod[key] = val;
     if (currentDep) currentDep[key] = val;
     if (currentMixin) currentMixin[key] = val;
@@ -1615,12 +1626,12 @@ export function inspectJarBuffer(
       ...parsedToml.mixins,
     ]);
 
-    // Only the mod's own declaration counts. Which side its dependencies are needed on says
-    // nothing about the mod itself.
+    // Only the primary mod's own declaration or a root-level declaration counts. A secondary
+    // bundled [[mods]] entry with clientSideOnly=true must not taint the whole JAR.
     let explicitEnv: ModEnvironment | undefined;
-    if (parsedToml.clientSideOnly) {
+    if (primaryMod?.clientSideOnly ?? parsedToml.clientSideOnly) {
       explicitEnv = "client_only";
-    } else if (parsedToml.serverSideOnly) {
+    } else if (primaryMod?.serverSideOnly ?? parsedToml.serverSideOnly) {
       explicitEnv = "server_only";
     }
 
@@ -1637,6 +1648,7 @@ export function inspectJarBuffer(
         modId: d.modId,
         versionRange: d.versionRange,
         mandatory: d.mandatory,
+        ...(d.incompatible ? { incompatible: true } : {}),
         ...(d.side === "CLIENT"
           ? { side: "client" as const }
           : d.side === "SERVER"

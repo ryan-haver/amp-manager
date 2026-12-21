@@ -129,7 +129,7 @@ export const STEAM_UE_LOG_RULES: LogPatternRule[] = [
     severity: "Critical",
     gameFamilies: ["steam-ue"],
     pattern:
-      /FPakPlatformFile|Corrupt\s+pak\s+index|Failed\s+to\s+mount\s+pak|Pak\s+file.*?(?:signature|corrupt|invalid|failed)|LogPakFile:\s*(?:Error|Fatal)/i,
+      /(?:FPakPlatformFile.*\b(?:error|failed|failure|corrupt|invalid)\b|\b(?:Error|Fatal):.*FPakPlatformFile)|Corrupt\s+pak\s+index|Failed\s+to\s+mount\s+pak|Pak\s+file.*?(?:corrupt|invalid|failed)|LogPakFile:\s*(?:Error|Fatal)/i,
     description:
       "Unreal Engine .pak archive mount failure, corrupt pak index, or pak signature verification error.",
     suggestedSolutions: [
@@ -153,7 +153,7 @@ export const STEAM_UE_LOG_RULES: LogPatternRule[] = [
     severity: "High",
     gameFamilies: ["steam-ue"],
     pattern:
-      /UNetConnection::Tick|UNetDriver::TickFlush|NetDriver\s+timeout|UNetConnection.*timeout|LogEOS[A-Za-z0-9_]*:\s*(?:Error|Warning)|EOS.*?(?:authentication|login|token|connect).*?(?:failed|error|timeout|invalid)|Epic\s+Online\s+Services.*?(?:failed|error|timeout)/i,
+      /(?:UNetConnection::Tick|UNetDriver::TickFlush).*\b(?:error|failed|failure|timeout|timed\s+out)\b|\b(?:Error|Fatal):.*(?:UNetConnection::Tick|UNetDriver::TickFlush)|NetDriver\s+timeout|UNetConnection.*timeout|LogEOS[A-Za-z0-9_]*:\s*(?:Error|Warning)|EOS.*?(?:authentication|login|token|connect).*?(?:failed|error|timeout|invalid)|Epic\s+Online\s+Services.*?(?:failed|error|timeout)/i,
     description:
       "Unreal Engine UNetConnection/NetDriver timeout or Epic Online Services (EOS) authentication failure.",
     suggestedSolutions: [
@@ -218,6 +218,9 @@ export const STEAM_UE_LOG_RULES: LogPatternRule[] = [
 const SUPPORTED_GAME_KEYWORDS =
   /\b(?:palworld|palserver|ark|survival\s+ascended|survival\s+evolved|shootergame|satisfactory|factorygame|enshrouded|conan(?:\s+exiles|sandbox)?|soulmask|icarus|unreal(?:\s+engine)?|ue4|ue5|steam-ue)\b/i;
 
+// AMP commonly appends Server and an instance number without word separators.
+const INSTANCE_GAME_NAME = /^(?:palworld|palserver|ark(?:survival(?:ascended|evolved))?|shootergame|satisfactory|factorygame|enshrouded|conanexiles|soulmask|icarus)(?:server)?\d*$/i;
+
 const DIRECT_MODULE_NAMES = new Set([
   "palworld",
   "ark",
@@ -228,6 +231,12 @@ const DIRECT_MODULE_NAMES = new Set([
   "soulmask",
   "icarus",
   "steam-ue",
+  "arkmodule",
+  "arksurvivalascended",
+  "palworldmodule",
+  "satisfactorymodule",
+  "enshroudedmodule",
+  "conanexilesmodule",
 ]);
 
 /**
@@ -244,6 +253,12 @@ export class SteamUEAdapter implements IGameAdapter {
     "ARK",
     "Satisfactory",
     "Enshrouded",
+    "ARKModule",
+    "ARKSurvivalAscended",
+    "PalworldModule",
+    "SatisfactoryModule",
+    "EnshroudedModule",
+    "ConanExilesModule",
   ];
 
   private readonly fetchImpl: typeof fetch;
@@ -280,7 +295,7 @@ export class SteamUEAdapter implements IGameAdapter {
     ].filter((v): v is string => typeof v === "string" && v.trim().length > 0);
 
     for (const text of candidates) {
-      if (SUPPORTED_GAME_KEYWORDS.test(text)) {
+      if (SUPPORTED_GAME_KEYWORDS.test(text) || INSTANCE_GAME_NAME.test(text.trim())) {
         return true;
       }
     }
@@ -367,9 +382,6 @@ export class SteamUEAdapter implements IGameAdapter {
       }
     }
 
-    // Track patch paks (_P.pak) and base paks
-    const patchPaks: Array<{ meta: ModOrPluginMetadata; hasExplicitPriorityPrefix: boolean }> = [];
-
     for (const pakPath of pakFiles) {
       const pakDir = path.dirname(pakPath);
       const { sizeBytes, sha256, isCorrupt } = this.inspectPak(pakPath);
@@ -407,15 +419,12 @@ export class SteamUEAdapter implements IGameAdapter {
         });
       }
 
-      if (!isCorrupt && parsedPak.isPatchPak) {
-        patchPaks.push({ meta, hasExplicitPriorityPrefix: parsedPak.hasExplicitPriorityPrefix });
-      }
     }
 
     mods.push(...standalone);
     const usable = mods.filter(mod => !damaged.has(mod.filePath));
 
-    // 2. Detect duplicate mod IDs and _P.pak load-order conflicts
+    // 2. Detect duplicates within base and patch roles separately.
     const modsByNormalizedId = new Map<string, ModOrPluginMetadata[]>();
     for (const mod of usable) {
       const key = mod.id.toLowerCase();
@@ -453,43 +462,6 @@ export class SteamUEAdapter implements IGameAdapter {
         });
       }
 
-      // If a _P.pak patch override coexists with its base .pak without explicit load-order prefixing (or overrides base pak)
-      if (patchEntries.length > 0 && nonPatchEntries.length > 0) {
-        const allFilesInGroup = [
-          ...nonPatchEntries.map((m) => m.filePath),
-          ...patchEntries.map((m) => m.filePath),
-        ];
-        conflicts.push({
-          id: `load-order-override-${normId}`,
-          type: "load_order",
-          severity: "Medium",
-          modIds: group.map((m) => m.id),
-          files: allFilesInGroup,
-          description: `Patch pak override (${patchEntries.map((p) => p.fileName).join(", ")}) overrides base pak (${nonPatchEntries.map((p) => p.fileName).join(", ")}) for mod "${group[0].id}". Verify alphabetical load-order prefix (e.g. z_999_).`,
-          recommendedAction: "reorder",
-          targetFileToQuarantine: patchEntries[0].filePath,
-        });
-      }
-    }
-
-    // Also check if multiple distinct _P.pak patch files exist without explicit load-order prefixes
-    const unprefixedPatchPaks = patchPaks.filter(
-      (p) => !p.hasExplicitPriorityPrefix
-    );
-    if (
-      unprefixedPatchPaks.length >= 2 &&
-      !conflicts.some((c) => c.type === "load_order")
-    ) {
-      conflicts.push({
-        id: "load-order-unprefixed-patch-paks",
-        type: "load_order",
-        severity: "Medium",
-        modIds: unprefixedPatchPaks.map((p) => p.meta.id),
-        files: unprefixedPatchPaks.map((p) => p.meta.filePath),
-        description: `Multiple _P.pak patch mods (${unprefixedPatchPaks.map((p) => p.meta.fileName).join(", ")}) lack explicit load-order prefixes (e.g. 001_, 999_, z_).`,
-        recommendedAction: "reorder",
-        targetFileToQuarantine: unprefixedPatchPaks[0].meta.filePath,
-      });
     }
 
     // 3. Detect missing required base mods / dependencies
@@ -719,11 +691,18 @@ export class SteamUEAdapter implements IGameAdapter {
         continue;
       }
 
-      // 3. Enshrouded: 3ad85aea... save files
-      if (lowerBase.startsWith("3ad85aea")) {
+      // 3. Current and legacy Enshrouded world files.
+      if (lowerBase.startsWith("3ad85aea") || /^world[01]$/.test(lowerBase)) {
         detectedSaveFormat = detectedSaveFormat ?? "enshrouded";
         inspectedCount++;
         this.validateSingleSaveFile(filePath, baseName, "Enshrouded", 8, issues);
+        continue;
+      }
+
+      if (lowerBase === "game.db") {
+        detectedSaveFormat = detectedSaveFormat ?? "conan-exiles";
+        inspectedCount++;
+        this.validateSingleSaveFile(filePath, baseName, "Conan Exiles", 16, issues);
         continue;
       }
 
@@ -743,7 +722,7 @@ export class SteamUEAdapter implements IGameAdapter {
     }
     if (inspectedCount === 0) {
       issues.push(
-        `No recognizable Unreal Engine or Steam survival save files (Level.sav, .ark, .sav, 3ad85aea) found at ${savePath}.`
+        `No recognizable Unreal Engine or Steam survival save files (Level.sav, .ark, .sav, game.db, world0/world1, 3ad85aea) found at ${savePath}.`
       );
     }
 
@@ -989,13 +968,8 @@ export class SteamUEAdapter implements IGameAdapter {
   private parsePakFileInfo(pakPath: string) {
     const fileName = path.basename(pakPath);
     const stem = fileName.replace(/\.pak$/i, "");
-    const isPatchPak = /_p$/i.test(stem);
-    const hasExplicitPriorityPrefix =
-      /^(?:[0-9]{2,}_|z+_[0-9]*|pakchunk\d+-)/i.test(stem);
-
-    // Strip load-order prefix, _P suffix, and version suffix
+    // Chunk numbers identify distinct archives; only strip optional priority prefixes.
     let cleaned = stem
-      .replace(/^pakchunk\d+-/i, "")
       .replace(/^(?:z+_|\d+_)+/i, "")
       .replace(/_p$/i, "");
 
@@ -1006,7 +980,7 @@ export class SteamUEAdapter implements IGameAdapter {
       version = versionMatch[2];
     }
 
-    return { id: cleaned || stem, version, isPatchPak, hasExplicitPriorityPrefix };
+    return { id: cleaned || stem, version };
   }
 
   private parseManifestFile(manifestPath: string): ModOrPluginMetadata | null {
@@ -1126,6 +1100,10 @@ export class SteamUEAdapter implements IGameAdapter {
       const readLen = Math.min(stat.size, 32);
       const buf = Buffer.alloc(readLen);
       fs.readSync(fd, buf, 0, readLen, 0);
+      if (gameLabel === "Conan Exiles" && !buf.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"))) {
+        issues.push(`${gameLabel} save file "${fileName}" has an invalid SQLite header.`);
+        return;
+      }
       const headerStr = buf.toString("utf-8").trim().toUpperCase();
       if (
         headerStr.startsWith("CORRUPT") ||
@@ -1248,14 +1226,14 @@ export class SteamUEAdapter implements IGameAdapter {
     // Check required section headers
     if (
       baseName === "gameusersettings.ini" &&
-      !Array.from(sections).some((s) => s.toLowerCase() === "serversettings")
+      !Array.from(sections).some((s) => ["serversettings", "palgamelocalsettings", "/script/pal.palgamelocalsettings", "/script/pal.palgameworldsettings"].includes(s.toLowerCase()))
     ) {
       issues.push({
         key: "[ServerSettings]",
         value: null,
         severity: "High",
         message:
-          "Missing required [ServerSettings] section header in GameUserSettings.ini.",
+          "Missing game settings section in GameUserSettings.ini: expected ARK [ServerSettings] or Palworld [PalGameLocalSettings] / [/Script/Pal.PalGameWorldSettings].",
         suggestedValue: "[ServerSettings]",
       });
     }
@@ -1396,8 +1374,12 @@ export class SteamUEAdapter implements IGameAdapter {
         key
       );
 
-    if (isRateOrMultiplierKey && typeof value === "number") {
-      if (value < 0) {
+    const isBooleanToggleKey = /^(?:b[A-Z]|(?:Clamp|Enable|Disable|Allow|Prevent)[A-Z])/.test(key);
+
+    if (isRateOrMultiplierKey && !isBooleanToggleKey) {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        issues.push({ key, value, severity: "High", message: `Configuration rate/limit "${key}" must be numeric.`, suggestedValue: 1.0 });
+      } else if (value < 0) {
         issues.push({
           key,
           value,

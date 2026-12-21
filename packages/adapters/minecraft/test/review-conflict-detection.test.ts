@@ -661,5 +661,97 @@ side="CLIENT"
       ]);
       expect(dry.resolvedConflicts).toBe(1);
     });
+
+    it("enforces NeoForge incompatible/optional ranges, ignores discouraged, keeps Fabric recommends advisory, and preserves root clientSideOnly on multi-mod jars", async () => {
+      const report = await scan({
+        "host-1.0.0.jar": {
+          "META-INF/neoforge.mods.toml": [
+            '[[mods]]',
+            'modId="host"',
+            'version="1.0.0"',
+            '[[mods]]',
+            'modId="host_client_addon"',
+            'version="1.0.0"',
+            'clientSideOnly=true',
+            '[[dependencies.host]]',
+            'modId="badmod"',
+            'type="incompatible"',
+            'versionRange="[1.0,)"',
+            '[[dependencies.host]]',
+            'modId="absent_bad"',
+            'type="incompatible"',
+            'versionRange="[1.0,)"',
+            '[[dependencies.host]]',
+            'modId="optlib"',
+            'type="optional"',
+            'versionRange="[2.0,)"',
+            '[[dependencies.host]]',
+            'modId="discouraged_mod"',
+            'type="discouraged"',
+            'versionRange="[1.0,2.0)"',
+          ].join("\n"),
+        },
+        "root-client-multi-1.0.0.jar": {
+          "META-INF/mods.toml": [
+            'clientSideOnly=true',
+            '[[mods]]',
+            'modId="root_client_a"',
+            'version="1.0.0"',
+            '[[mods]]',
+            'modId="root_client_b"',
+            'version="1.0.0"',
+          ].join("\n"),
+        },
+        "badmod-1.5.0.jar": {
+          "META-INF/neoforge.mods.toml": '[[mods]]\nmodId="badmod"\nversion="1.5.0"\n',
+        },
+        "optlib-1.0.0.jar": {
+          "META-INF/neoforge.mods.toml": '[[mods]]\nmodId="optlib"\nversion="1.0.0"\n',
+        },
+        "discouraged-3.0.0.jar": {
+          "META-INF/neoforge.mods.toml": '[[mods]]\nmodId="discouraged_mod"\nversion="3.0.0"\n',
+        },
+      });
+
+      const host = report.mods.find((m) => m.id === "host");
+      expect(host?.environment).not.toBe("client_only");
+      const rootClient = report.mods.find((m) => m.id === "root_client_a");
+      expect(rootClient?.environment).toBe("client_only");
+      const incompat = report.conflicts.find((c) => c.description.includes("incompatibility with 'badmod'"));
+      expect(incompat).toMatchObject({ severity: "High", recommendedAction: "quarantine" });
+      const optional = report.conflicts.find((c) => c.description.includes("requires 'optlib'"));
+      expect(optional).toMatchObject({ severity: "High", recommendedAction: "quarantine" });
+      expect(report.conflicts.some((c) => c.description.includes("absent_bad"))).toBe(false);
+      expect(report.conflicts.some((c) => c.description.includes("discouraged_mod"))).toBe(false);
+
+      // Cover Fabric advisory optional mismatch (Low/non-blocking) + unconditional incompatibility
+      const { detectConflictsFromMods } = await import("../src/conflict-detector.js");
+      const fabricReport = detectConflictsFromMods([
+        {
+          id: "fab_host", name: "FabHost", version: "1.0.0", fileName: "fab-host.jar",
+          filePath: path.join(tempDir, "fab-host.jar"), loader: "fabric", environment: "both",
+          sizeBytes: 128, sha256: "0".repeat(64),
+          dependencies: [
+            { modId: "fab_clash", mandatory: false, incompatible: true },
+            { modId: "fab_opt", mandatory: false, versionRange: ">=2.0.0" },
+          ],
+        },
+        {
+          id: "fab_clash", name: "FabClash", version: "1.0.0", fileName: "fab-clash.jar",
+          filePath: path.join(tempDir, "fab-clash.jar"), loader: "fabric", environment: "both",
+          sizeBytes: 128, sha256: "1".repeat(64),
+          dependencies: [],
+        },
+        {
+          id: "fab_opt", name: "FabOpt", version: "1.0.0", fileName: "fab-opt.jar",
+          filePath: path.join(tempDir, "fab-opt.jar"), loader: "fabric", environment: "both",
+          sizeBytes: 128, sha256: "2".repeat(64),
+          dependencies: [],
+        },
+      ], tempDir);
+      expect(fabricReport.conflicts.some((c) => c.description.includes("declares incompatibility with 'fab_clash', which is installed"))).toBe(true);
+      const fabAdvisory = fabricReport.conflicts.find((c) => c.description.includes("optionally recommends 'fab_opt'"));
+      expect(fabAdvisory).toMatchObject({ severity: "Low", recommendedAction: "none", targetFileToQuarantine: undefined });
+    });
   });
 });

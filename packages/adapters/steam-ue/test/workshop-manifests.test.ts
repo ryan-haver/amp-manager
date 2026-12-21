@@ -151,13 +151,13 @@ describe("Unreal cleanup choices", () => {
     }
   });
 
-  it("flags unprefixed patches and preserves unversioned copies for review", async () => {
+  it("flags actual duplicate patches and preserves unversioned copies for review", async () => {
     put("A/X_P.pak");
     put("B/X_P.pak");
     put("001_.pak");
     const report = await adapter.detectConflicts(root);
     expect(report.conflicts).toMatchObject([
-      { type: "duplicate_id", recommendedAction: "none" }, { type: "load_order", id: "load-order-unprefixed-patch-paks" },
+      { type: "duplicate_id", recommendedAction: "none" },
     ]);
     expect((await adapter.resolveConflicts(report, "keep_newest")).movedFiles).toEqual([]);
   });

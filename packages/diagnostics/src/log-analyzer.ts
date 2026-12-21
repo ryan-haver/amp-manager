@@ -512,7 +512,7 @@ export class UniversalLogAnalyzer {
   public detectGameFamily(logContent: string): GameFamilyId {
     if (
       /\[(Error|Warning|Info|Fatal|Message|Debug)\s*:\s*[^\]]*BepInEx/i.test(logContent) ||
-      /HarmonyException|Patching\s+failed\s+in\s+BepInEx|BepInEx\s+\d+\.\d+/i.test(logContent)
+      /HarmonyException|Patching\s+failed\s+in\s+BepInEx|BepInEx\s+\d+\.\d+|LogValheim/i.test(logContent)
     ) {
       return "bepinex";
     }
@@ -521,7 +521,7 @@ export class UniversalLogAnalyzer {
       /\[\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}:\d{3}\]\[\s*\d+\]Log[A-Za-z0-9_]+:/i.test(
         logContent
       ) ||
-      /LowLevelFatalError|Level\.sav|UNetDriver|LogPal|LogShooterGame|LogValheim/i.test(
+      /LowLevelFatalError|Level\.sav|UNetDriver|LogPal|LogShooterGame/i.test(
         logContent
       )
     ) {
@@ -752,6 +752,7 @@ export class UniversalLogAnalyzer {
       gameFamily?: GameFamilyId;
       clientLogPath?: string;
       serverLogPath?: string;
+      includeWarnings?: boolean;
     }
   ): DualLogAnalysisReport {
     const gameFamily =
@@ -760,16 +761,17 @@ export class UniversalLogAnalyzer {
         ? this.detectGameFamily(serverLogContent)
         : this.detectGameFamily(clientLogContent));
 
+    const includeWarnings = options?.includeWarnings ?? true;
     const clientReport = this.parseLogs(clientLogContent, {
       logPath: options?.clientLogPath ?? "memory://client.log",
       gameFamily,
-      includeWarnings: true,
+      includeWarnings,
     });
 
     const serverReport = this.parseLogs(serverLogContent, {
       logPath: options?.serverLogPath ?? "memory://server.log",
       gameFamily,
-      includeWarnings: true,
+      includeWarnings,
     });
 
     const correlations: DualLogCorrelation[] = [];

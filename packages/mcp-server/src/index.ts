@@ -1362,6 +1362,7 @@ export class AmpMcpDispatcher {
 
     try {
       const stat = fs.statSync(dirPath);
+      const lowerDir = dirPath.toLowerCase();
       const files = stat.isDirectory()
         ? fs.readdirSync(dirPath)
         : [path.basename(dirPath)];
@@ -1379,13 +1380,6 @@ export class AmpMcpDispatcher {
       }
       if (
         lowerFiles.some(
-          (f) => f.endsWith(".dll") || f.endsWith(".cfg") && dirPath.toLowerCase().includes("bepinex")
-        )
-      ) {
-        return "bepinex";
-      }
-      if (
-        lowerFiles.some(
           (f) =>
             f === "mod.info" ||
             f.endsWith(".cs") ||
@@ -1394,6 +1388,33 @@ export class AmpMcpDispatcher {
         )
       ) {
         return "source-zomboid";
+      }
+      if (
+        lowerDir.includes("bepinex") ||
+        lowerFiles.some((f) => f === "bepinex" || f === "modinfo.xml")
+      ) {
+        return "bepinex";
+      }
+      // Probe one level deeper for real-world mod folder layouts (r2modman BepInEx/plugins/<Author-Mod>/,
+      // 7DTD Mods/<Mod>/ModInfo.xml, Project Zomboid mods/<Mod>/mod.info, Satisfactory Mods/<Mod>/*.uplugin,
+      // BeamMP Resources/Server/<Plugin>/main.lua).
+      if (stat.isDirectory()) {
+        for (const entry of fs.readdirSync(dirPath, { withFileTypes: true }).slice(0, 64)) {
+          if (!entry.isDirectory()) continue;
+          const nested = fs.readdirSync(path.join(dirPath, entry.name)).map((f) => f.toLowerCase());
+          if (nested.some((f) => f.endsWith(".uplugin") || f.endsWith(".pak"))) return "steam-ue";
+          if (nested.includes("modinfo.xml") || (nested.includes("manifest.json") && nested.some((f) => f.endsWith(".dll")))) return "bepinex";
+          if (nested.includes("mod.info") || nested.includes("addon.json") || nested.includes("meta.cpp")) return "source-zomboid";
+          if (nested.includes("info.json") || nested.includes("main.lua")) return "generic-amp";
+        }
+      }
+      // Fall back to loose .dll -> bepinex only when no Steam/Source/CS2/generic runtime markers exist.
+      if (
+        lowerFiles.some((f) => f.endsWith(".dll")) &&
+        !lowerDir.includes("counterstrikesharp") &&
+        !lowerFiles.some((f) => f === "steam_api64.dll" || f === "tier0.dll")
+      ) {
+        return "bepinex";
       }
       if (
         lowerFiles.some(
@@ -1425,15 +1446,23 @@ export class AmpMcpDispatcher {
     ) {
       return "minecraft";
     }
+    const baseName = path.posix.basename(lower.replace(/\\/g, "/"));
     if (
       lower.includes("palworld") ||
       lower.includes("gameusersettings.ini") ||
+      baseName === "game.ini" ||
       lower.includes("engine.ini") ||
       lower.includes("enshrouded")
     ) {
       return "steam-ue";
     }
-    if (lower.includes("bepinex") || lower.includes("valheim") || lower.includes("vrising")) {
+    if (
+      lower.includes("bepinex") ||
+      lower.includes("valheim") ||
+      lower.includes("vrising") ||
+      lower.endsWith("serverconfig.xml") ||
+      lower.endsWith("modinfo.xml")
+    ) {
       return "bepinex";
     }
     if (
@@ -1441,7 +1470,8 @@ export class AmpMcpDispatcher {
       lower.includes("sandboxvars.lua") ||
       lower.includes("zomboid") ||
       lower.includes("oxide") ||
-      lower.includes("server.cfg")
+      lower.includes("server.cfg") ||
+      lower.includes("serverdz.cfg")
     ) {
       return "source-zomboid";
     }
@@ -2027,7 +2057,7 @@ export class AmpMcpDispatcher {
     const configPath =
       typeof args.configPath === "string"
         ? args.configPath
-        : profile?.paths.configFiles?.[0];
+        : local?.configFiles?.[0];
     const includeWarnings = args.includeWarnings !== false;
 
     const matchedInstance = instanceId
@@ -2226,6 +2256,7 @@ export class AmpMcpDispatcher {
           gameFamily: explicitFamily,
           clientLogPath,
           serverLogPath: logPath,
+          includeWarnings,
         }
       );
 
@@ -2778,10 +2809,10 @@ export class AmpMcpDispatcher {
 
     let updates: Array<ModUpdateResult & { status: ModUpdateStatus }> = [];
 
-    const lookupSupported = typeof adapter.checkModUpdates === "function";
-    if (typeof adapter.checkModUpdates === "function" && modsList.length > 0) {
+    const lookupSupported = (adapter.id !== "generic-amp" || Object.hasOwn(adapter, "checkModUpdates")) && typeof adapter.checkModUpdates === "function";
+    if (lookupSupported && modsList.length > 0) {
       try {
-        updates = (await adapter.checkModUpdates(modsList, gameVersion)).map((u) => verifiedUpdateResult(u, adapter.id));
+        updates = (await adapter.checkModUpdates!(modsList, gameVersion)).map((u) => verifiedUpdateResult(u, adapter.id));
       } catch (err) { throw err; }
     }
 
@@ -4120,7 +4151,10 @@ export async function runProfileDiscovery(
   if (fromFile) {
     const explicitPath = typeof options.instancesFile === "string" ? options.instancesFile : undefined;
     if (explicitPath !== undefined && !explicitPath.trim()) throw new Error("--instances-file requires a nonempty path when a value is supplied");
-    instances = loadDiscoveredAmpInstancesFromDisk(explicitPath, explicitPath !== undefined);
+    instances = loadDiscoveredAmpInstancesFromDisk(explicitPath, explicitPath !== undefined).map((inst) => ({
+      ...inst,
+      gameFamily: dispatcher.adapterRegistry.resolveAdapter(inst).id,
+    }));
     if (instances.length === 0) {
       throw new Error(`--instances-file was given, but no AMP instances could be read from ${explicitPath ? `'${explicitPath}'` : "config/AMP_Instances.json"}.`);
     }

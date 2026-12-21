@@ -743,5 +743,27 @@ describe("@amp-manager/sync-engine", () => {
       expect(reparsed["Loot"]).toBe("Abundant");
       expect((reparsed["ZombieLore"] as Record<string, unknown>)["Speed"]).toBe(1);
     });
+
+    it("detects Space Engineers .sbc/.sbs as XML and accurately routes multi-game save directories", () => {
+      expect(engine.detectFormat("Sandbox.sbc")).toBe("xml");
+      expect(engine.detectFormat("SANDBOX_0_0_0_.sbs")).toBe("xml");
+
+      const saveMgr = new SaveBackupManager(path.join(tempDir, "save-backups"));
+      const mk = (name: string, files: string[]) => {
+        const dir = path.join(tempDir, name);
+        fs.mkdirSync(dir, { recursive: true });
+        for (const f of files) {
+          const full = path.join(dir, f);
+          if (f.endsWith("/")) fs.mkdirSync(full, { recursive: true });
+          else fs.writeFileSync(full, "fixture");
+        }
+        return dir;
+      };
+      expect(saveMgr.detectGameFamilyFromSave(mk("7dtd-save", ["main.ttw", "Region/"]))).toBe("bepinex");
+      expect(saveMgr.detectGameFamilyFromSave(mk("vrising-save", ["AutoSave_1.save.gz"]))).toBe("bepinex");
+      expect(saveMgr.detectGameFamilyFromSave(mk("rust-save", ["proceduralmap.4500.sav", "proceduralmap.4500.map"]))).toBe("source-zomboid");
+      expect(saveMgr.detectGameFamilyFromSave(mk("conan-save", ["game.db"]))).toBe("steam-ue");
+      expect(saveMgr.detectGameFamilyFromSave(mk("valheim-save", ["world.db", "world.fwl"]))).toBe("bepinex");
+    });
   });
 });

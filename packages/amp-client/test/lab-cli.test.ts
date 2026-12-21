@@ -1843,7 +1843,7 @@ it.each(["ok", "denied", "lost", "collision", "missing"])("restores the original
   const end = calls.length;
   expect((await cli([...args, "--execute"])).failure).toBe("existing-lab-journal");
   expect(calls.length).toBe(end);
-}, 40000);
+}, compoundTimeout);
 
 it.each(["ok", "denied", "lost", "endpoint", "used", "unversioned"])("tests manual sleep only on the restored game copy (%s)", async mode => {
   await installFixture(mode !== "unversioned");
@@ -1890,7 +1890,7 @@ it.each(["ok", "denied", "lost", "endpoint", "used", "unversioned"])("tests manu
   const after = calls.length;
   expect((await cli([...args, "--execute"])).failure).toBe("existing-lab-journal");
   expect(calls.length).toBe(after);
-}, 40000);
+}, compoundTimeout);
 
 it.each([["deploy", "1"], ["deploy", "02"], ["deploy", "../3"], ["deployrunning", "100"], ["sync", "2"], ["restore", "2"]])(
   "rejects a misplaced or invalid deployment run (%s %s) before sign-in", async (exercise, run) => {

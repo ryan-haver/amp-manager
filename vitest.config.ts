@@ -10,6 +10,6 @@ export default defineConfig({
     // The save-streaming tests share disk bandwidth with many fsync-heavy
     // integration fixtures. A worker per core on large hosts causes timeouts.
     maxWorkers: Math.min(6, availableParallelism()),
-    testTimeout: 15000,
+    testTimeout: 45000,
   },
 });

@@ -103,7 +103,7 @@ describe("November review: Source/Zomboid quarantine goes through the shared jou
     const infos = ["1", "2", "3"].map((item) => write(`${item}/mods/Tiles/mod.info`, `name=Tiles\nid=Tiles-${item}\n`));
     const lua = write("1/mods/Tiles/media/tiles.lua", "-- stays");
 
-    const result = await adapter.resolveConflicts(reportOf(infos.map(corrupt)), "keep_newest");
+    const result = await adapter.resolveConflicts(reportOf(infos.map(corrupt)), "quarantine_all_conflicting");
 
     expect(result.resolvedConflicts).toBe(3);
     expect(result.movedFiles.map((move) => path.relative(result.quarantineDir, move.to))).toEqual(

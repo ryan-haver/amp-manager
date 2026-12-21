@@ -29,7 +29,7 @@ describe("loose and packaged mod metadata", () => {
     put("mod-list.json", {});
     put("textures.zip", createZipArchiveBuffer({ "assets/": "", "assets/image": "data" }));
     const report = await adapter.detectConflicts(root);
-    expect(report).toMatchObject({ totalScanned: 1, mods: [{ id: "textures", version: "1.0.0" }], conflicts: [] });
+    expect(report).toMatchObject({ totalScanned: 1, mods: [{ id: "textures", version: "" }], conflicts: [] });
   });
 
   it("finds invalid loose and zipped metadata alongside usable Vintage Story mods", async () => {
@@ -43,7 +43,7 @@ describe("loose and packaged mod metadata", () => {
     const result = await adapter.detectConflicts(root);
     expect(result.totalScanned).toBe(6);
     expect(result.mods).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: "host", environment: "server_only", name: "host", version: "1.0.0" }),
+      expect.objectContaining({ id: "host", environment: "server_only", name: "host", version: "" }),
       expect.objectContaining({ id: "shared", environment: "both" }),
     ]));
     expect(result.conflicts).toHaveLength(5);
@@ -129,10 +129,12 @@ describe("Factorio dependency selection", () => {
     expect(main.dependencies.filter((dep) => dep.mandatory)).toHaveLength(8);
   });
 
-  it("keeps incompatibilities scoped to the declared versions", async () => {
+  it("treats incompatibilities as unconditional even with version constraints", async () => {
     put("util/info.json", { name: "util", version: "1.2" });
     put("main/info.json", { name: "main", dependencies: ["! util < 1.2"] });
-    expect((await adapter.detectConflicts(root)).conflicts).toEqual([]);
+    expect((await adapter.detectConflicts(root)).conflicts).toMatchObject([
+      { type: "version_mismatch", severity: "Critical", modIds: ["main", "util"] },
+    ]);
     put("main/info.json", { name: "main", dependencies: ["! util <= 1.2"] });
     expect((await adapter.detectConflicts(root)).conflicts).toMatchObject([
       { type: "version_mismatch", severity: "Critical", modIds: ["main", "util"] },

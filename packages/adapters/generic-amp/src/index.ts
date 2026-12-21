@@ -46,7 +46,8 @@ export type SpecializedGenericGame =
 
 export interface FactorioModListEntry {
   name: string;
-  enabled: boolean | string;
+  enabled?: boolean | string;
+  version?: string;
 }
 
 export interface FactorioModListDocument {
@@ -931,6 +932,7 @@ export class GenericAmpAdapter implements IGameAdapter {
     // 1. Check for Factorio `mod-list.json` if present
     const modListPath = path.join(modsDir, "mod-list.json");
     const factorioEnabledMap = new Map<string, boolean>();
+    const factorioVersionMap = new Map<string, string>();
     const rawModList = fs.existsSync(modListPath) ? readMetadataText(modListPath, conflicts) : undefined;
     if (rawModList !== undefined) {
       try {
@@ -938,10 +940,13 @@ export class GenericAmpAdapter implements IGameAdapter {
         if (Array.isArray(parsed.mods)) {
           for (const entry of parsed.mods) {
             if (entry && typeof entry.name === "string") {
-              const isEnabled =
-                entry.enabled === true ||
-                String(entry.enabled).toLowerCase() === "true";
-              factorioEnabledMap.set(entry.name.trim().toLowerCase(), isEnabled);
+              const id = entry.name.trim().toLowerCase();
+              if (entry.enabled !== undefined) {
+                factorioEnabledMap.set(id, String(entry.enabled).toLowerCase() === "true");
+              }
+              if (typeof entry.version === "string" && entry.version.trim()) {
+                factorioVersionMap.set(id, entry.version.trim());
+              }
             }
           }
         }
@@ -961,11 +966,11 @@ export class GenericAmpAdapter implements IGameAdapter {
     }
 
     // 2. Scan entries in modsDir
-    const dirEntries = fs.readdirSync(modsDir, { withFileTypes: true });
+    const dirEntries = this.listModEntries(modsDir);
     let totalScanned = 0;
     const factorioIncompatibilities: Incompatibility[] = [];
 
-    for (const entry of dirEntries) {
+    for (const { entry, fullPath } of dirEntries) {
       if (
         entry.name === "CONFLICTS" ||
         entry.name === "mod-list.json" ||
@@ -975,15 +980,24 @@ export class GenericAmpAdapter implements IGameAdapter {
         continue;
       }
 
-      const fullPath = path.join(modsDir, entry.name);
-
       if (entry.isDirectory()) {
         // Check for Factorio `info.json` or Vintage Story `modinfo.json` inside directory
         const factorioInfoPath = path.join(fullPath, "info.json");
         const vsModInfoPath = path.join(fullPath, "modinfo.json");
 
         const factorio = fs.existsSync(factorioInfoPath);
-        if (!factorio && !fs.existsSync(vsModInfoPath)) continue;
+        if (!factorio && !fs.existsSync(vsModInfoPath)) {
+          // BeamMP server plugins are folders with a main.lua entry point.
+          const mainLua = path.join(fullPath, "main.lua");
+          if (!fs.existsSync(mainLua) || !fs.lstatSync(mainLua).isFile()) continue;
+          totalScanned++;
+          mods.push({
+            id: entry.name.toLowerCase(), name: entry.name, version: "",
+            fileName: entry.name, filePath: fullPath, sizeBytes: fs.statSync(mainLua).size,
+            sha256: hashFileSha256(mainLua), loader: "generic", environment: "server_only", dependencies: [],
+          });
+          continue;
+        }
         totalScanned++;
         const metadataPath = factorio ? factorioInfoPath : vsModInfoPath;
         const raw = readMetadataText(metadataPath, conflicts);
@@ -1158,9 +1172,17 @@ export class GenericAmpAdapter implements IGameAdapter {
       byId.set(normalizedId, list);
     }
 
+    const isModEnabled = (modId: string): boolean => factorioEnabledMap.get(modId.toLowerCase()) ?? true;
+    const isSelected = (mod: ModOrPluginMetadata): boolean => {
+      if (mod.loader !== "factorio") return true;
+      const pinned = factorioVersionMap.get(mod.id.toLowerCase());
+      return isModEnabled(mod.id) && (pinned === undefined || mod.version === pinned);
+    };
+
     for (const [, group] of byId.entries()) {
-      if (group.length > 1) {
-        const sorted = [...group].sort((a, b) =>
+      const active = group.filter(isSelected);
+      if (active.length > 1) {
+        const sorted = [...active].sort((a, b) =>
           compareModVersions(a.version, b.version)
         );
         const oldest = sorted[0];
@@ -1170,11 +1192,11 @@ export class GenericAmpAdapter implements IGameAdapter {
           severity: "High",
           modIds: [oldest.id],
           files: sorted.map((m) => m.filePath),
-          description: `Duplicate mod ID "${oldest.id}" found in ${group.length} packages (${sorted
+          description: `Duplicate mod ID "${oldest.id}" found in ${active.length} packages (${sorted
             .map((m) => `${m.fileName} v${m.version}`)
             .join(", ")}).`,
-          recommendedAction: "keep_newest",
-          targetFileToQuarantine: oldest.filePath,
+          recommendedAction: sorted.every(mod => mod.version) ? "keep_newest" : "none",
+          targetFileToQuarantine: sorted.every(mod => mod.version) ? oldest.filePath : undefined,
         });
       }
     }
@@ -1196,26 +1218,20 @@ export class GenericAmpAdapter implements IGameAdapter {
     }
 
     // 5. Detect Factorio disabled-yet-required dependencies, missing dependencies, and version mismatches
-    const isModEnabled = (modId: string): boolean => factorioEnabledMap.get(modId.toLowerCase()) ?? true;
-
     for (const mod of mods) {
       // Skip dependency checks for mods that are themselves disabled in Factorio mod-list.json
-      if (!isModEnabled(mod.id)) {
+      if (!isSelected(mod)) {
         continue;
       }
 
       for (const dep of mod.dependencies) {
-        if (!dep.mandatory) {
-          continue;
-        }
-
         const depKey = dep.modId.toLowerCase();
         if (
           FACTORIO_BUILTIN_MODS.has(depKey) ||
           VINTAGE_STORY_BUILTIN_MODS.has(depKey)
         ) {
           // Check if built-in Factorio mod was explicitly disabled in mod-list.json
-          if (!isModEnabled(dep.modId)) {
+          if (dep.mandatory && !isModEnabled(dep.modId)) {
             conflicts.push({
               id: `disabled-dep-${mod.id}-${dep.modId}`,
               type: "missing_dependency",
@@ -1230,13 +1246,16 @@ export class GenericAmpAdapter implements IGameAdapter {
           continue;
         }
 
-        const installedMatches = byId.get(depKey) ?? [];
+        const installedCopies = byId.get(depKey) ?? [];
+        const installedMatches = installedCopies.filter(isSelected);
         const explicitlyDisabled = !isModEnabled(dep.modId);
+
+        if (!dep.mandatory && (explicitlyDisabled || installedMatches.length === 0)) continue;
 
         if (explicitlyDisabled) {
           const relatedFiles =
-            installedMatches.length > 0
-              ? [mod.filePath, installedMatches[0].filePath]
+            installedCopies.length > 0
+              ? [mod.filePath, installedCopies[0].filePath]
               : [mod.filePath];
           conflicts.push({
             id: `disabled-dep-${mod.id}-${dep.modId}`,
@@ -1281,6 +1300,8 @@ export class GenericAmpAdapter implements IGameAdapter {
             dep.versionRange
           )
         ) {
+          // Factorio enforces version constraints on `?` and `(?)` optional dependencies whenever
+          // the target mod is installed and enabled, so mismatches remain blocking.
           conflicts.push({
             id: `version-mismatch-${mod.id}-${dep.modId}`,
             type: "version_mismatch",
@@ -1297,18 +1318,16 @@ export class GenericAmpAdapter implements IGameAdapter {
 
     // 6. Check Factorio `! incompatible-mod` rules
     for (const inc of factorioIncompatibilities) {
-      if (!isModEnabled(inc.sourceMod.id) || !isModEnabled(inc.modId)) continue;
-      const targets = byId.get(inc.modId.toLowerCase()) ?? [];
+      if (!isSelected(inc.sourceMod) || !isModEnabled(inc.modId)) continue;
+      const targets = (byId.get(inc.modId.toLowerCase()) ?? []).filter(isSelected);
       for (const targetMod of targets) {
-        if (inc.versionRange && !this.satisfiesVersionConstraint(targetMod.version, inc.versionRange)) continue;
-        const rule = inc.versionRange ? `${inc.modId} ${inc.versionRange}` : inc.modId;
         conflicts.push({
           id: `incompatible-${inc.sourceMod.id}-${targetMod.fileName}`,
           type: "version_mismatch",
           severity: "Critical",
           modIds: [inc.sourceMod.id, targetMod.id],
           files: [inc.sourceMod.filePath, targetMod.filePath],
-          description: `Factorio mod "${inc.sourceMod.id}" declares incompatibility ("! ${rule}") with installed mod "${targetMod.id}" ${targetMod.version}.`,
+          description: `Factorio mod "${inc.sourceMod.id}" declares incompatibility ("! ${inc.modId}") with installed mod "${targetMod.id}" ${targetMod.version}.`,
           recommendedAction: "quarantine",
           targetFileToQuarantine: targetMod.filePath,
         });
@@ -1328,6 +1347,21 @@ export class GenericAmpAdapter implements IGameAdapter {
       conflicts,
       hasBlockingIssues,
     };
+  }
+
+  /** Descend only through BeamMP resource containers, never arbitrary mod folders or links. */
+  private listModEntries(directory: string): Array<{ entry: fs.Dirent; fullPath: string }> {
+    const results: Array<{ entry: fs.Dirent; fullPath: string }> = [];
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const fullPath = path.join(directory, entry.name);
+      if (entry.isDirectory() && (entry.name.toLowerCase() === "resources" ||
+          (path.basename(directory).toLowerCase() === "resources" && /^(server|client)$/i.test(entry.name)))) {
+        results.push(...this.listModEntries(fullPath));
+      } else {
+        results.push({ entry, fullPath });
+      }
+    }
+    return results;
   }
 
   private parseFactorioModFromJson(
@@ -1389,7 +1423,7 @@ export class GenericAmpAdapter implements IGameAdapter {
       const metadata: ModOrPluginMetadata = {
         id: info.name.trim(),
         name: (info.title ?? info.name).trim(),
-        version: (info.version ?? "0.0.0").trim(),
+        version: (info.version ?? "").trim(),
         fileName,
         filePath,
         sizeBytes,
@@ -1510,7 +1544,7 @@ export class GenericAmpAdapter implements IGameAdapter {
       return {
         id: modId,
         name: (info.name ?? modId).trim(),
-        version: (info.version ?? "1.0.0").trim(),
+        version: (info.version ?? "").trim(),
         fileName,
         filePath,
         sizeBytes,
@@ -1557,7 +1591,7 @@ export class GenericAmpAdapter implements IGameAdapter {
     return {
       id: base.toLowerCase(),
       name: base,
-      version: "1.0.0",
+      version: "",
     };
   }
 
@@ -1712,7 +1746,7 @@ export class GenericAmpAdapter implements IGameAdapter {
       }
 
       if (conflict.type === "version_mismatch") {
-        if (policy === "quarantine_all_conflicting") {
+        if (policy === "quarantine_all_conflicting" && conflict.recommendedAction !== "none") {
           const target = conflict.targetFileToQuarantine ?? conflict.files[0];
           if (target) {
             quarantineAll(conflict, [target], conflict.description);
@@ -2345,11 +2379,10 @@ export class GenericAmpAdapter implements IGameAdapter {
       if (
         /^(?:port|server[-_]?port|game[-_]?port|query[-_]?port|rcon[-_]?port|steam[-_]?port)$/i.test(
           key
-        ) &&
-        typeof value === "number"
+        )
       ) {
         const alreadyReported = issues.some((i) => i.key === fullKey);
-        if (!alreadyReported && (!Number.isInteger(value) || value < 1 || value > 65535)) {
+        if (!alreadyReported && (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535)) {
           issues.push({
             key: fullKey,
             value,

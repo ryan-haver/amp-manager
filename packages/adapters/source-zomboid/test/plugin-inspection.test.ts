@@ -89,7 +89,9 @@ describe("Source family plugin identification", () => {
     const bad = put("broken.cs", '[Info("Game", "A", "2")] class Game : RustPlugin {} }');
     const report = await adapter.detectConflicts(root);
     expect(report.conflicts).toMatchObject([{ type: "corrupt_archive", files: [bad] }]);
-    const result = await adapter.resolveConflicts(report, "keep_newest");
+    // keep_newest has no duplicate to choose from and leaves the heuristic corrupt finding alone.
+    expect((await adapter.resolveConflicts(report, "keep_newest")).movedFiles).toEqual([]);
+    const result = await adapter.resolveConflicts(report, "quarantine_all_conflicting");
     expect(result.movedFiles.map(m => m.from)).toEqual([bad]);
     expect(fs.existsSync(good)).toBe(true);
   });

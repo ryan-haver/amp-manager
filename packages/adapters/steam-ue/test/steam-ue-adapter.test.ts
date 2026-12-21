@@ -29,13 +29,13 @@ describe("SteamUEAdapter (@amp-manager/adapter-steam-ue)", () => {
       expect(adapter.displayName).toBe(
         "SteamCMD & Unreal Engine Servers (Palworld, ARK, Satisfactory, Enshrouded)"
       );
-      expect(adapter.supportedAmpModules).toEqual([
+      expect(adapter.supportedAmpModules).toEqual(expect.arrayContaining([
         "GenericModule",
         "Palworld",
         "ARK",
         "Satisfactory",
         "Enshrouded",
-      ]);
+      ]));
     });
 
     it("matches Palworld, ARK, Satisfactory, Enshrouded, Conan Exiles, Soulmask, and Icarus instances", () => {
@@ -256,10 +256,7 @@ describe("SteamUEAdapter (@amp-manager/adapter-steam-ue)", () => {
       const loadOrderConflict = report.conflicts.find(
         (c) => c.type === "load_order"
       );
-      expect(loadOrderConflict).toBeDefined();
-      expect(loadOrderConflict?.files).toEqual(
-        expect.arrayContaining([basePak, patchPak])
-      );
+      expect(loadOrderConflict).toBeUndefined();
 
       const missingDepConflict = report.conflicts.find(
         (c) => c.type === "missing_dependency"

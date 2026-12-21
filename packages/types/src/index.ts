@@ -252,6 +252,8 @@ export interface ModOrPluginMetadata {
     modId: string;
     versionRange?: string;
     mandatory: boolean;
+    /** True when the dependency declares an explicit incompatibility (e.g. NeoForge type="incompatible"). */
+    incompatible?: boolean;
     /** Physical side the dependency applies to. Absent means both sides. */
     side?: "client" | "server" | "both";
   }>;

@@ -324,7 +324,8 @@ describe("SourceZomboidAdapter (@amp-manager/adapter-source-zomboid)", () => {
         { dryRun: true }
       );
       expect(dryRunResult.dryRun).toBe(true);
-      expect(dryRunResult.resolvedConflicts).toBeGreaterThanOrEqual(2);
+      // keep_newest only chooses between copies of KnoxTilesA; the tiledef collision is two maps.
+      expect(dryRunResult.resolvedConflicts).toBe(1);
       expect(fs.existsSync(modADir)).toBe(true);
       expect(fs.existsSync(modBDir)).toBe(true);
 
@@ -335,8 +336,9 @@ describe("SourceZomboidAdapter (@amp-manager/adapter-source-zomboid)", () => {
       // Older KnoxTilesA v1.0.0 should be quarantined, v2.0.0 kept
       expect(fs.existsSync(modADir)).toBe(false);
       expect(fs.existsSync(modADupDir)).toBe(true);
-      // Colliding tiledef modBDir should also be quarantined
-      expect(fs.existsSync(modBDir)).toBe(false);
+      // The colliding tiledef map is never deleted by a keep_* policy
+      expect(fs.existsSync(modBDir)).toBe(true);
+      expect(liveResult.remainingConflicts.some((c) => c.type === "mixin_collision")).toBe(true);
       // Missing dependency remains in remainingConflicts since keep_newest cannot install dependencies
       expect(
         liveResult.remainingConflicts.some(
@@ -415,12 +417,19 @@ namespace Oxide.Plugins
       expect(syntaxConflict).toBeDefined();
       expect(syntaxConflict?.description).toContain("[Info");
 
+      // keep_newest acts on the duplicate only: the syntax check is a heuristic.
       const resolution = await adapter.resolveConflicts(report, "keep_newest");
-      expect(resolution.resolvedConflicts).toBe(2);
+      expect(resolution.resolvedConflicts).toBe(1);
       expect(fs.existsSync(gatherOld)).toBe(false);
+      expect(fs.existsSync(brokenPlugin)).toBe(true);
+      expect(fs.existsSync(gatherNew)).toBe(true);
+      expect(resolution.movedFiles.length).toBe(1);
+      expect(resolution.remainingConflicts.map((c) => c.type)).toEqual(["corrupt_archive"]);
+
+      const explicit = await adapter.resolveConflicts(report, "quarantine_all_conflicting");
       expect(fs.existsSync(brokenPlugin)).toBe(false);
       expect(fs.existsSync(gatherNew)).toBe(true);
-      expect(resolution.movedFiles.length).toBe(2);
+      expect(explicit.movedFiles.map((m) => m.from)).toEqual([brokenPlugin]);
     });
   });
 

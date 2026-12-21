@@ -18,6 +18,7 @@ export interface ModrinthVersion {
   project_id?: string;
   name?: string;
   version_number: string;
+  version_type?: string;
   game_versions?: string[];
   loaders?: string[];
   files?: ModrinthVersionFile[];
@@ -154,7 +155,11 @@ export class ModrinthClient {
     gameVersion?: string
   ): Promise<ModUpdateInfo> {
     const loaders =
-      mod.loader && mod.loader !== "generic" ? [mod.loader] : undefined;
+      mod.loader === "paper"
+        ? ["paper", "spigot", "bukkit", "purpur"]
+        : mod.loader && mod.loader !== "generic"
+          ? [mod.loader]
+          : undefined;
     const gameVersions = gameVersion ? [gameVersion] : undefined;
 
     let resolvedVersion: ModrinthVersion | null = null;
@@ -172,7 +177,9 @@ export class ModrinthClient {
         gameVersions,
       });
       if (projectVersions.length > 0) {
-        resolvedVersion = projectVersions[0];
+        resolvedVersion =
+          projectVersions.find((v) => v.version_type === "release") ??
+          projectVersions[0];
       }
     }
 
@@ -183,6 +190,20 @@ export class ModrinthClient {
       resolvedVersion.files?.find((f) => f.primary === true) ??
       resolvedVersion.files?.[0];
     const downloadUrl = primaryFile?.url;
+
+    // Exact SHA-512 match proves the installed artifact is already the published latest file,
+    // even when the version string uses MC-prefixed schemes like `mc1.20.1-0.5.8`.
+    const primarySha512 = primaryFile?.hashes?.sha512;
+    if (mod.sha512 && typeof primarySha512 === "string" && primarySha512.toLowerCase() === mod.sha512.toLowerCase()) {
+      return {
+        modId: mod.id,
+        currentVersion: mod.version,
+        latestVersion,
+        updateAvailable: false,
+        downloadUrl,
+        status: "ok",
+      };
+    }
 
     const comparison = compareUpdateVersions(latestVersion, mod.version);
     if (comparison === null) throw new UnverifiedModrinthVersionError("The installed and published versions cannot be compared");

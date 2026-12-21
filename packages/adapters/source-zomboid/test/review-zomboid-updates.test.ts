@@ -71,7 +71,7 @@ describe("November review: Source / Zomboid update checks and policy targets", (
     expect(requests.sort()).toEqual(["POST workshop 2200148440", "POST workshop 2392709985"]);
     expect(byId.get("Brita")).toEqual({
       modId: "Brita",
-      currentVersion: "1.0.0",
+      currentVersion: "",
       latestVersion: "1731000000",
       updateAvailable: true,
       downloadUrl: "https://steamcommunity.com/sharedfiles/filedetails/?id=2200148440",

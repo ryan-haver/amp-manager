@@ -26,7 +26,7 @@ describe("BepInEx save boundaries", () => {
     const db = put("Sample.db");
     const fwl = put("Sample.FWL");
     put("Other.fwl");
-    put("subdir/again/third/unknown.db");
+    put("subdir/again/third/fourth/unknown.db");
     expect(await adapter.validateSave(unknown)).toMatchObject({ valid: false, issues: [expect.stringContaining("No recognized")] });
     for (const target of [db, fwl]) {
       expect(await adapter.validateSave(target)).toEqual({ valid: true, detectedSaveFormat: "valheim", issues: [] });
@@ -41,15 +41,18 @@ describe("BepInEx save boundaries", () => {
     put("beta/players.xml");
     const result = await adapter.validateSave(root);
     expect(result).toMatchObject({ valid: false, detectedSaveFormat: "mixed" });
-    expect(result.issues).toHaveLength(5);
+    // alpha/main.ttw alone is a valid new 7DTD world; beta/players.xml lacks main.ttw.
+    expect(result.issues).toHaveLength(4);
     expect(result.issues.filter(i => i.includes("0 bytes"))).toHaveLength(1);
   });
 
   it("validates each requested 7DTD target with only its own companions", async () => {
     const main = put("main.ttw");
-    const players = put("players.xml", "");
     put("other.db", "");
-    expect(await adapter.validateSave(main)).toMatchObject({ valid: false, detectedSaveFormat: "7dtd", issues: [expect.stringContaining("players.xml")] });
+    // A brand-new world has no players.xml yet.
+    expect(await adapter.validateSave(main)).toEqual({ valid: true, detectedSaveFormat: "7dtd", issues: [] });
+    const players = put("players.xml", "");
+    expect(await adapter.validateSave(main)).toMatchObject({ valid: false, issues: [expect.stringContaining("'players.xml' file is 0 bytes")] });
     fs.writeFileSync(players, "<players/>");
     expect((await adapter.validateSave(players)).valid).toBe(true);
     fs.writeFileSync(main, "");

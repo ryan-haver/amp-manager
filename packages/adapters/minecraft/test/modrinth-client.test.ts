@@ -85,4 +85,30 @@ describe("Modrinth v2 version lookup", () => {
     expect(results[3].downloadUrl).toBeUndefined();
     expect(results.map(r => r.updateAvailable)).toEqual([false, false, false, true, false]);
   });
+
+  it("short-circuits exact SHA-512 matches, prefers release over alpha, and includes Spigot/Paper loaders", async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      // 1. Exact SHA-512 match on MC-prefixed version string -> ok, updateAvailable: false
+      .mockResolvedValueOnce(Response.json({
+        version_number: "mc1.20.1-0.5.8",
+        files: [{ primary: true, url: "https://cdn.modrinth.com/sodium.jar", hashes: { sha512: "AABBCC" } }],
+      }))
+      // 2. Paper plugin fallback to project versions prefers release over alpha
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json([
+        { version_number: "2.0.0-alpha.1", version_type: "alpha", files: [{ url: "https://cdn.modrinth.com/alpha.jar" }] },
+        { version_number: "1.5.0", version_type: "release", files: [{ url: "https://cdn.modrinth.com/release.jar" }] },
+      ]));
+    const client = new ModrinthClient(fetchImpl);
+    const results = await client.checkModUpdates([
+      { ...mod, id: "sodium", version: "mc1.20.1-0.5.8", sha512: "aabbcc" },
+      { ...mod, id: "essentials", loader: "paper", version: "1.0.0", sha512: "deadbeef" },
+    ], "1.20.1");
+    expect(results[0]).toMatchObject({ status: "ok", latestVersion: "mc1.20.1-0.5.8", updateAvailable: false });
+    expect(results[1]).toMatchObject({ status: "ok", latestVersion: "1.5.0", updateAvailable: true });
+    expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))).toEqual({
+      loaders: ["paper", "spigot", "bukkit", "purpur"],
+      game_versions: ["1.20.1"],
+    });
+  });
 });

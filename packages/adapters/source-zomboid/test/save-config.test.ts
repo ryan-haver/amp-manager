@@ -74,7 +74,8 @@ describe("Game configuration diagnostics", () => {
     const result = await adapter.validateConfig("server.ini", input);
     expect(result.valid).toBe(false);
     expect(result.issues).toMatchObject([
-      { key: "Mods", suggestedValue: "Alpha;Beta" }, { key: "WorkshopItems", suggestedValue: "100;200" },
+      // Mod IDs may contain spaces and other characters; only empty entries and duplicates go.
+      { key: "Mods", suggestedValue: "Alpha;Bad Name;/bad;Beta" }, { key: "WorkshopItems", suggestedValue: "100;200" },
     ]);
     const fixed = result.issues.map(issue => issue.key + "=" + issue.suggestedValue).join("\n");
     expect((await adapter.validateConfig("server.ini", fixed)).valid).toBe(true);
@@ -83,7 +84,7 @@ describe("Game configuration diagnostics", () => {
 
   it("checks later overrides and rejects fractional limits or ports", async () => {
     const result = await adapter.validateConfig("server.ini", [
-      "Mods=OK", "mods=Not Valid", "MaxPlayers=2.5", "DefaultPort=10000.1", "UDPPort=16262.9",
+      "Mods=OK", "mods=Twice;twice", "MaxPlayers=2.5", "DefaultPort=10000.1", "UDPPort=16262.9",
     ].join("\n"));
     expect(result.valid).toBe(false);
     expect(result.issues.map(issue => issue.key).sort()).toEqual(["DefaultPort", "MaxPlayers", "Mods", "UDPPort"]);

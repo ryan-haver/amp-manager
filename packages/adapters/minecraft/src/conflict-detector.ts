@@ -201,6 +201,35 @@ export function detectConflictsFromMods(
       const depKey = dep.modId.toLowerCase();
       const installedCandidates = providers.get(depKey) ?? [];
 
+      if (dep.incompatible) {
+        if (installedCandidates.length === 0) continue;
+        const rangeOptions = {
+          bareVersion:
+            mod.loader === "forge" || mod.loader === "neoforge"
+              ? ("any" as const)
+              : ("exact" as const),
+        };
+        const hasRange = Boolean(dep.versionRange?.trim());
+        const matching = installedCandidates.find(
+          (candidate) =>
+            !hasRange ||
+            evaluateVersionRange(candidate.version, dep.versionRange, rangeOptions) === "satisfied"
+        );
+        if (matching) {
+          conflicts.push({
+            id: `conflict-${conflictSeq++}-incompatible-${mod.id}-${dep.modId}`,
+            type: "version_mismatch",
+            severity: "High",
+            modIds: [mod.id, matching.mod.id],
+            files: [mod.filePath, matching.mod.filePath],
+            description: `Mod '${mod.id}' (${mod.fileName}) declares incompatibility with '${dep.modId}'${hasRange ? ` (${dep.versionRange})` : ""}, which is installed (${matching.version} in ${matching.mod.fileName}).`,
+            recommendedAction: "quarantine",
+            targetFileToQuarantine: mod.filePath,
+          });
+        }
+        continue;
+      }
+
       if (installedCandidates.length === 0) {
         if (
           !dep.mandatory ||
@@ -249,15 +278,18 @@ export function detectConflictsFromMods(
             primaryInstalled.mod.id.toLowerCase() === depKey
               ? primaryInstalled.mod.fileName
               : `provided by '${primaryInstalled.mod.id}' in ${primaryInstalled.mod.fileName}`;
+          // Forge and NeoForge enforce versionRange on optional deps when installed; only
+          // Fabric/Quilt recommends/suggests are non-blocking advisories.
+          const advisoryOnly = !dep.mandatory && (mod.loader === "fabric" || mod.loader === "quilt");
           conflicts.push({
             id: `conflict-${conflictSeq++}-version-mismatch-${mod.id}-${dep.modId}`,
             type: "version_mismatch",
-            severity: "High",
+            severity: advisoryOnly ? "Low" : "High",
             modIds: [mod.id, primaryInstalled.mod.id],
             files: [mod.filePath, primaryInstalled.mod.filePath],
-            description: `Mod '${mod.id}' (${mod.fileName}) requires '${dep.modId}' version matching '${dep.versionRange}', but installed version is '${primaryInstalled.version}' (${providedVia}).`,
-            recommendedAction: "quarantine",
-            targetFileToQuarantine: mod.filePath,
+            description: `Mod '${mod.id}' (${mod.fileName}) ${advisoryOnly ? "optionally recommends" : "requires"} '${dep.modId}' version matching '${dep.versionRange}', but installed version is '${primaryInstalled.version}' (${providedVia}).`,
+            recommendedAction: advisoryOnly ? "none" : "quarantine",
+            targetFileToQuarantine: advisoryOnly ? undefined : mod.filePath,
           });
         }
       }

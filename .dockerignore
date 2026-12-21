@@ -16,6 +16,7 @@ lab-reports/
 /CLAUDE.md
 .claude/
 .orca/
+.task-storage/
 **/*.cred.json
 credentials/
 secrets/

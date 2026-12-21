@@ -153,22 +153,37 @@ export class SaveBackupManager {
       const entries = fs.readdirSync(sourcePath);
       const lowerSet = new Set(entries.map((e) => e.toLowerCase()));
 
+      // 7 Days to Die worlds contain a `Region` directory alongside `main.ttw`; detect it before Minecraft.
+      if (
+        lowerSet.has("main.ttw") ||
+        lowerSet.has("bepinex") ||
+        entries.some((e) => e.toLowerCase().endsWith(".save.gz"))
+      ) {
+        return "bepinex";
+      }
       if (lowerSet.has("level.dat") || lowerSet.has("region") || lowerSet.has("session.lock")) {
         return "minecraft";
       }
-      if (lowerSet.has("map_t.bin") || lowerSet.has("map_ver.bin") || lowerSet.has("players.db")) {
+      // Rust server identity directories contain both `.sav` and `.map`; detect before Steam/UE `.sav`.
+      if (
+        lowerSet.has("map_t.bin") ||
+        lowerSet.has("map_ver.bin") ||
+        lowerSet.has("players.db") ||
+        (entries.some((e) => e.toLowerCase().endsWith(".sav")) && entries.some((e) => e.toLowerCase().endsWith(".map")))
+      ) {
         return "source-zomboid";
       }
       if (
         lowerSet.has("level.sav") ||
         lowerSet.has("levelmeta.sav") ||
+        lowerSet.has("game.db") ||
         entries.some(name => /\.(?:sav|arks?)$/i.test(name))
       ) {
         return "steam-ue";
       }
       if (
-        lowerSet.has("bepinex") ||
-        entries.some((e) => e.toLowerCase().endsWith(".fwl") || e.toLowerCase().endsWith(".db"))
+        entries.some((e) => e.toLowerCase().endsWith(".fwl")) ||
+        entries.some((e) => e.toLowerCase().endsWith(".db"))
       ) {
         return "bepinex";
       }

@@ -451,4 +451,16 @@ describe("UniversalHealthProbe & RconClient", () => {
     expect(closedResult.online).toBe(false);
     expect(closedResult.error).toBeDefined();
   });
+
+  it("routes LogValheim to bepinex and respects includeWarnings in analyzeDualLogs", () => {
+    const analyzer = new UniversalLogAnalyzer();
+    expect(analyzer.detectGameFamily("LogValheim: ZNet initialized")).toBe("bepinex");
+    const dual = analyzer.analyzeDualLogs(
+      "[12:00:00] [main/WARN]: client warning",
+      "[12:00:01] [Server thread/WARN]: server warning",
+      { gameFamily: "minecraft", includeWarnings: false }
+    );
+    expect(dual.clientReport.entries).toEqual([]);
+    expect(dual.serverReport.entries).toEqual([]);
+  });
 });
