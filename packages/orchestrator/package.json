@@ -1,0 +1,30 @@
+{
+  "name": "@amp-manager/orchestrator",
+  "version": "4.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@amp-manager/adapter-bepinex": "4.0.0",
+    "@amp-manager/adapter-generic": "4.0.0",
+    "@amp-manager/adapter-minecraft": "4.0.0",
+    "@amp-manager/adapter-source-zomboid": "4.0.0",
+    "@amp-manager/adapter-steam-ue": "4.0.0",
+    "@amp-manager/amp-client": "4.0.0",
+    "@amp-manager/diagnostics": "4.0.0",
+    "@amp-manager/sync-engine": "4.0.0",
+    "@amp-manager/types": "4.0.0",
+    "semver": "^7.8.6"
+  },
+  "private": true,
+  "license": "MIT"
+}

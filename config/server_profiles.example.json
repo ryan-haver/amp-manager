@@ -1,0 +1,28 @@
+{
+  "activeProfile": "staging",
+  "profiles": {
+    "staging": {
+      "profileName": "staging",
+      "displayName": "Staging server",
+      "gameFamily": "minecraft",
+      "enabled": true,
+      "transport": "local",
+      "amp": {
+        "apiUrl": "https://amp.example.com",
+        "instanceId": "replace-with-instance-id"
+      },
+      "paths": {
+        "localStagingMods": "$SCRIPTROOT/workspace/staging/mods",
+        "remoteMods": "$SCRIPTROOT/workspace/server/mods",
+        "remoteSavePath": "$SCRIPTROOT/workspace/server/world",
+        "localBackupDir": "$SCRIPTROOT/workspace/backups"
+      },
+      "healthProbe": {
+        "host": "127.0.0.1",
+        "port": 25565,
+        "protocol": "tcp"
+      },
+      "purpose": "staging"
+    }
+  }
+}

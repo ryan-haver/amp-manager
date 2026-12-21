@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import { readFlags } from './lib/cli-args.mjs';
+import { assertSafeTarget } from '../packages/sync-engine/dist/index.js';
+import { ActionLedger } from '../packages/orchestrator/dist/index.js';
+const { history } = readFlags(['history']);
+if (!history || !process.env.AMP_CREDENTIALS_SECRET) throw new Error('Supply AMP_CREDENTIALS_SECRET externally and run node scripts/migrate-history.mjs --history <ledger.json>');
+const target = assertSafeTarget(history);
+if (!fs.existsSync(target) || !fs.statSync(target).isFile()) throw new Error('--history must name an existing ledger file');
+const ledger = new ActionLedger(target);
+console.log(JSON.stringify({ success: true, entries: ledger.getHistory().length, message: 'Legacy configuration snapshots encrypted and routine history redacted. Keep the external key for recovery.' }));

@@ -1,0 +1,23 @@
+{
+  "name": "@amp-manager/adapter-source-zomboid",
+  "version": "4.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@amp-manager/types": "4.0.0",
+    "@amp-manager/diagnostics": "4.0.0",
+    "@amp-manager/sync-engine": "4.0.0"
+  },
+  "private": true,
+  "license": "MIT"
+}

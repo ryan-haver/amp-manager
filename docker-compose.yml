@@ -1,0 +1,35 @@
+# stdio server: launch with docker compose run --rm -T mcp-server.
+# Configure AMP_* in the parent environment or a Compose .env file.
+services:
+  mcp-server:
+    build:
+      context: .
+      target: runtime
+    image: amp-manager:local
+    stdin_open: true
+    tty: false
+    environment:
+      AMP_API_URL: ${AMP_API_URL:-}
+      AMP_USERNAME: ${AMP_USERNAME:-}
+      AMP_PASSWORD: ${AMP_PASSWORD:-}
+      AMP_SERVICE_LOGIN_TOKEN: ${AMP_SERVICE_LOGIN_TOKEN:-}
+      AMP_SESSION_TRANSPORT: ${AMP_SESSION_TRANSPORT:-bearer}
+      AMP_STATE_DIR: /data
+      # Required for persistent config rollback snapshots and CredentialVault.
+      AMP_CREDENTIALS_SECRET: ${AMP_CREDENTIALS_SECRET:-}
+      # Must stay under a mounted path; ./workspace is mounted at /workspace below.
+      AMP_PROFILES_PATH: ${AMP_PROFILES_PATH:-/workspace/server_profiles.json}
+      # Never empty: an empty budget parses as 0 and rejects every remote replacement.
+      AMP_REMOTE_WORKING_BYTES: "${AMP_REMOTE_WORKING_BYTES:-107374182400}"
+      # Only explicit grants extend the default native reads.
+      AMP_NATIVE_OPERATIONS: "${AMP_NATIVE_OPERATIONS:-}"
+    volumes:
+      - amp-state:/data
+      - ./workspace:/workspace
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+volumes:
+  amp-state:

@@ -1,0 +1,309 @@
+{
+  "asOf": "2026-12-15",
+  "verifiedRuns": 2,
+  "removed": true,
+  "scope": "docker-controller",
+  "version": "2.8.0.10",
+  "specSha256": "25bf70d0c006b1651e128f502d3e16d7d75de0d110fa34cf04f262c85523f7ba",
+  "groups": [
+    {
+      "name": "session",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetAPISpec",
+        "Core/GetModuleInfo",
+        "Core/Login"
+      ]
+    },
+    {
+      "name": "ready",
+      "methods": [
+        "Core/GetTasks"
+      ]
+    },
+    {
+      "name": "ownerReads",
+      "methods": [
+        "Core/CurrentSessionHasPermission",
+        "Core/GetAMPRolePermissions",
+        "Core/GetAMPUserInfo",
+        "Core/GetAMPUsersSummary",
+        "Core/GetActiveAMPSessions",
+        "Core/GetAllAMPUserInfo",
+        "Core/GetAuthenticationRequirements",
+        "Core/GetRole",
+        "Core/GetRoleData",
+        "Core/GetRoleIds",
+        "Core/GetWebauthnCredentialIDs",
+        "Core/GetWebauthnCredentialSummaries"
+      ]
+    },
+    {
+      "name": "controllerReads",
+      "methods": [
+        "Core/AsyncTest",
+        "Core/GetAuditLogEntries",
+        "Core/GetDiagnosticsInfo",
+        "Core/GetNewGuid",
+        "Core/GetPermissionsSpec",
+        "Core/GetPortSummaries",
+        "Core/GetProvisionSpec",
+        "Core/GetScheduleData",
+        "Core/GetSettingsSpec",
+        "Core/GetStatus",
+        "Core/GetStructuredDiagnostics",
+        "Core/GetTasks",
+        "Core/GetUpdateInfo",
+        "Core/GetUpdates",
+        "Core/GetUserActionsSpec",
+        "Core/GetUserInfo",
+        "Core/GetUserList",
+        "FileManagerPlugin/Dummy"
+      ]
+    },
+    {
+      "name": "deploymentReads",
+      "methods": [
+        "ADSModule/GetApplicationEndpoints",
+        "ADSModule/GetDatastore",
+        "ADSModule/GetDatastoreInstances",
+        "ADSModule/GetDatastores",
+        "ADSModule/GetDeploymentTemplates",
+        "ADSModule/GetGroup",
+        "ADSModule/GetInstance",
+        "ADSModule/GetInstanceLiveSettings",
+        "ADSModule/GetInstanceNetworkInfo",
+        "ADSModule/GetInstanceStatuses",
+        "ADSModule/GetLocalInstances",
+        "ADSModule/GetProvisionArguments",
+        "ADSModule/GetProvisionFitness",
+        "ADSModule/GetSupportedAppSummaries",
+        "ADSModule/GetSupportedApplications",
+        "ADSModule/GetTargetInfo"
+      ]
+    },
+    {
+      "name": "settings",
+      "methods": [
+        "Core/GetConfig",
+        "Core/GetConfigs",
+        "Core/SetConfig",
+        "Core/SetConfigs"
+      ]
+    },
+    {
+      "name": "metadata",
+      "methods": [
+        "Core/GetSettingValues",
+        "Core/GetSettingsSpec",
+        "Core/RefreshSettingValueList",
+        "Core/RefreshSettingsSourceCache"
+      ]
+    },
+    {
+      "name": "instanceLabel",
+      "methods": [
+        "ADSModule/GetInstances",
+        "ADSModule/UpdateInstanceInfo",
+        "Core/GetModuleInfo",
+        "Core/GetTasks"
+      ]
+    },
+    {
+      "name": "intervals",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/AddIntervalTrigger",
+        "Core/AddTask",
+        "Core/ChangeTaskOrder",
+        "Core/DeleteTask",
+        "Core/DeleteTrigger",
+        "Core/EditIntervalTrigger",
+        "Core/EditTask",
+        "Core/GetModuleInfo",
+        "Core/GetScheduleData",
+        "Core/GetTasks",
+        "Core/GetTimeIntervalTrigger",
+        "Core/GetUserList",
+        "Core/RunEventTriggerImmediately",
+        "Core/SetTriggerEnabled"
+      ]
+    },
+    {
+      "name": "event",
+      "methods": [
+        "Core/AddEventTrigger",
+        "Core/DeleteTrigger",
+        "Core/GetScheduleData"
+      ]
+    },
+    {
+      "name": "files",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetModuleInfo",
+        "Core/GetTasks",
+        "Core/GetUserList",
+        "FileManagerPlugin/CalculateFileMD5Sum",
+        "FileManagerPlugin/ChangeExclusion",
+        "FileManagerPlugin/CopyFile",
+        "FileManagerPlugin/CreateArchive",
+        "FileManagerPlugin/CreateDirectory",
+        "FileManagerPlugin/DownloadFileFromURL",
+        "FileManagerPlugin/DownloadFolderAsZip",
+        "FileManagerPlugin/EmptyTrash",
+        "FileManagerPlugin/ExtractArchive",
+        "FileManagerPlugin/GetDirectoryListing",
+        "FileManagerPlugin/GetFileChunk",
+        "FileManagerPlugin/ReadFileChunk",
+        "FileManagerPlugin/ReleaseFileUploadLock",
+        "FileManagerPlugin/RenameDirectory",
+        "FileManagerPlugin/RenameFile",
+        "FileManagerPlugin/TrashDirectory",
+        "FileManagerPlugin/TrashFile",
+        "FileManagerPlugin/UploadFolder",
+        "FileManagerPlugin/WriteFileChunk"
+      ]
+    },
+    {
+      "name": "diagnosticTasks",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/CancelTask",
+        "Core/CreateTestTask",
+        "Core/DismissAllTasks",
+        "Core/DismissTask",
+        "Core/GetModuleInfo",
+        "Core/GetTasks"
+      ]
+    },
+    {
+      "name": "templates",
+      "methods": [
+        "ADSModule/CloneTemplate",
+        "ADSModule/CreateDeploymentTemplate",
+        "ADSModule/DeleteDeploymentTemplate",
+        "ADSModule/GetDeploymentTemplates",
+        "ADSModule/UpdateDeploymentTemplate"
+      ]
+    },
+    {
+      "name": "target",
+      "methods": [
+        "ADSModule/GetGroup",
+        "ADSModule/RefreshGroup"
+      ]
+    },
+    {
+      "name": "datastores",
+      "methods": [
+        "ADSModule/AddDatastore",
+        "ADSModule/DeleteDatastore",
+        "ADSModule/GetDatastore",
+        "ADSModule/GetDatastoreInstances",
+        "ADSModule/GetDatastores",
+        "ADSModule/RepairDatastore",
+        "ADSModule/RequestDatastoreSizeCalculation",
+        "ADSModule/UpdateDatastore",
+        "Core/GetTasks"
+      ]
+    },
+    {
+      "name": "syntheticUser",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/CreateRole",
+        "Core/CreateUser",
+        "Core/DeleteRole",
+        "Core/DeleteUser",
+        "Core/GetAMPRolePermissions",
+        "Core/GetAMPUserInfo",
+        "Core/GetAMPUsersSummary",
+        "Core/GetModuleInfo",
+        "Core/GetRole",
+        "Core/GetRoleIds",
+        "Core/RenameRole",
+        "Core/SetAMPRolePermission",
+        "Core/SetAMPUserRoleMembership",
+        "Core/UpdateUserInfo"
+      ]
+    },
+    {
+      "name": "smtp",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetAMPUserInfo",
+        "Core/GetConfigs",
+        "Core/GetModuleInfo",
+        "Core/Login",
+        "Core/Logout",
+        "Core/SetConfigs",
+        "Core/UpdateAccountInfo",
+        "EmailSenderPlugin/TestSMTPSettings"
+      ]
+    },
+    {
+      "name": "themeStore",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetModuleInfo",
+        "Core/GetTasks",
+        "StorePlugin/GetAvailableStores",
+        "StorePlugin/GetStoreCategories",
+        "StorePlugin/GetStoreEntriesForCategory",
+        "StorePlugin/GetStoreFilterKeys",
+        "StorePlugin/GetStoreFilterSelections",
+        "StorePlugin/GetStoreFilterValues",
+        "StorePlugin/SearchStore",
+        "StorePlugin/SetStoreFilterSelections",
+        "StorePlugin/UpdateEverything",
+        "StorePlugin/UpdateStoreEntries"
+      ]
+    },
+    {
+      "name": "refresh",
+      "methods": [
+        "ADSModule/GetSupportedAppSummaries",
+        "ADSModule/GetSupportedApplications",
+        "ADSModule/RefreshAppCache",
+        "ADSModule/RefreshRemoteConfigStores",
+        "Core/GetTasks"
+      ]
+    },
+    {
+      "name": "restart",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetAPISpec",
+        "Core/GetActiveAMPSessions",
+        "Core/GetModuleInfo",
+        "Core/GetStatus",
+        "Core/GetTasks",
+        "Core/Login",
+        "Core/RestartAMP"
+      ]
+    },
+    {
+      "name": "restored",
+      "methods": [
+        "ADSModule/GetInstances",
+        "Core/GetModuleInfo"
+      ]
+    },
+    {
+      "name": "logout",
+      "methods": [
+        "Core/Logout"
+      ]
+    }
+  ],
+  "unconfirmed": [
+    {
+      "method": "FileManagerPlugin/AppendFileChunk",
+      "reason": "append-unchanged"
+    }
+  ],
+  "parameters": 347,
+  "loggedOut": true,
+  "ok": true
+}

@@ -1,0 +1,37 @@
+{
+  "_comment": "AMP Instance Configuration - Example file",
+  "_usage": "Exported AMP instance inventory for offline profile discovery. See docs/27_DEPLOYMENT_GUIDE.md for details.",
+  "_note": "Preview profile discovery with: node packages/mcp-server/dist/index.js --discover --dry-run --instances-file=/private/AMP_Instances.json",
+  "AvailableInstances": [
+    {
+      "InstanceID": "00000000-0000-0000-0000-000000000001",
+      "TargetID": "00000000-0000-0000-0000-000000000000",
+      "InstanceName": "MyServer01",
+      "FriendlyName": "My Minecraft Server",
+      "Module": "Minecraft",
+      "AMPVersion": "2.8.0.10",
+      "Port": 8081,
+      "Running": true,
+      "DeploymentArgs": "@{FileManagerPlugin.SFTP.SFTPIPBinding=0.0.0.0; MinecraftModule.Minecraft.ServerIPBinding=0.0.0.0; FileManagerPlugin.SFTP.SFTPPortNumber=2229; MinecraftModule.Minecraft.PortNumber=25565}",
+      "DisplayImageSource": "internal:MinecraftJava"
+    },
+    {
+      "InstanceID": "00000000-0000-0000-0000-000000000002",
+      "TargetID": "00000000-0000-0000-0000-000000000000",
+      "InstanceName": "TestServer01",
+      "FriendlyName": "Test Server",
+      "Module": "Minecraft",
+      "AMPVersion": "2.6.3.2",
+      "Port": 8082,
+      "Running": false,
+      "DeploymentArgs": "@{FileManagerPlugin.SFTP.SFTPIPBinding=0.0.0.0; MinecraftModule.Minecraft.ServerIPBinding=0.0.0.0; FileManagerPlugin.SFTP.SFTPPortNumber=2230; MinecraftModule.Minecraft.PortNumber=25566}",
+      "DisplayImageSource": "internal:MinecraftJava"
+    }
+  ],
+  "CanCreate": true,
+  "CreatesInContainers": false,
+  "Description": "Instances that exist and are under the direct control of this ADS instance",
+  "FriendlyName": "Local Instances",
+  "IsRemote": false,
+  "URL": "http://localhost:8080"
+}

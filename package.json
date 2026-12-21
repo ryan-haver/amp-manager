@@ -1,0 +1,69 @@
+{
+  "name": "amp-manager-monorepo",
+  "version": "4.0.0",
+  "private": true,
+  "description": "AMP Manager v4.0 — Universal Agent-First Game Server MCP Platform for all CubeCoders AMP instance types",
+  "type": "module",
+  "workspaces": [
+    "packages/types",
+    "packages/amp-client",
+    "packages/sync-engine",
+    "packages/diagnostics",
+    "packages/adapters/*",
+    "packages/orchestrator",
+    "packages/mcp-server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "typecheck": "npm run build && npm run typecheck:tests",
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "pretest": "npm run typecheck",
+    "test:stdio": "node scripts/mcp-smoke.mjs",
+    "audit:dependencies": "npm audit",
+    "test:backup-memory": "node --max-old-space-size=52 --max-semi-space-size=4 scripts/backup-memory-smoke.mjs",
+    "test:amp-transfer-memory": "node --max-old-space-size=52 --max-semi-space-size=4 scripts/amp-transfer-memory-smoke.mjs",
+    "test:bot-syntax": "node scripts/check-bot-syntax.mjs",
+    "generate:amp": "node scripts/generate-amp-contracts.mjs",
+    "coverage:amp": "node scripts/amp-coverage.mjs",
+    "test:amp-live": "node scripts/amp-live.mjs",
+    "docs:amp": "node scripts/amp-coverage.mjs --write-docs",
+    "test:amp-contracts": "node scripts/generate-amp-contracts.mjs --check && node scripts/amp-coverage.mjs --check-docs",
+    "test:amp-coverage": "node scripts/amp-source-coverage.mjs",
+    "test:adapter-coverage": "node scripts/amp-source-coverage.mjs --adapters",
+    "test:source-coverage": "node scripts/amp-source-coverage.mjs --all",
+    "test:lab-coverage": "node scripts/amp-source-coverage.mjs --lab",
+    "test:bot-coverage": "node scripts/amp-source-coverage.mjs --bots",
+    "docs:tools": "node scripts/generate-tool-reference.mjs",
+    "test:docs": "node scripts/generate-tool-reference.mjs --check",
+    "doctor": "node scripts/doctor.mjs",
+    "acceptance": "node scripts/acceptance.mjs",
+    "start": "node packages/mcp-server/dist/index.js",
+    "verify:offline": "npm test && npm run test:amp-contracts && npm run test:source-coverage && npm run test:lab-coverage && npm run test:bot-coverage && npm run test:docs && npm run test:stdio && npm run test:backup-memory && npm run test:amp-transfer-memory && npm run test:bot-syntax",
+    "verify": "npm run verify:offline && npm audit && npm audit --prefix mineflayer-bot"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.0",
+    "@types/semver": "^7.8.0",
+    "@vitest/coverage-v8": "5.1.0",
+    "typescript": "^5.6.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ryan-haver/amp-manager.git"
+  },
+  "homepage": "https://github.com/ryan-haver/amp-manager#readme",
+  "bugs": {
+    "url": "https://github.com/ryan-haver/amp-manager/issues"
+  }
+}

@@ -1,0 +1,375 @@
+# ==============================================================================
+# AMP Manager - .gitignore
+# ==============================================================================
+# Repository: https://github.com/ryan-haver/amp-manager
+# Docker Registry: ghcr.io/ryan-haver/amp-manager
+#
+# This file excludes:
+# - Tools and dependencies (auto-installed)
+# - Test files and test data
+# - Logs and temporary files
+# - Credentials and secrets
+# - Build artifacts and caches
+# - User-specific configurations
+# ==============================================================================
+
+# ==============================================================================
+# CREDENTIALS & SECRETS
+# ==============================================================================
+# Never commit these - they contain sensitive information
+
+# Environment files with actual credentials
+.env
+.env.*
+!.env.mcp.example
+
+# AMP and SFTP credentials
+amp_credentials.json
+sftp_config.json
+credentials.json
+secrets.json
+*_credentials.*
+*_secrets.*
+**/*.cred.json
+
+# Runtime state, Compose workspace, private lab reports, and local agent files
+/workspace/
+/.amp-manager/
+action-history.json
+lab-reports/
+/AGENTS.md
+/CLAUDE.md
+.claude/
+.orca/
+
+# Server configuration (contains personal server details)
+config/server_profiles.json
+config/AMP_Instances.json
+config/*.properties
+
+# Personal/internal directories (not for public distribution)
+amp-servers/
+oem/
+shared/
+modules/
+registry/
+minecraft-logs/
+
+# Internal development files
+TODO.md
+workspace_cleanup.ps1
+deploy-minimal.ps1
+monitor-minimal.ps1
+Run-LinuxTests.ps1
+
+# SSH keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ecdsa*
+id_ed25519*
+*.pub
+
+# Password files
+passwords.txt
+.passwd
+*.password
+
+# ==============================================================================
+# TOOLS & DEPENDENCIES
+# ==============================================================================
+# These are auto-installed by install_dependencies.ps1
+
+tools/
+!tools/.gitkeep
+
+# Specific dependency folders
+SSH.NET/
+WinSCP/
+*.dll
+*.nupkg
+
+# Node modules (if any Node.js tools are added)
+node_modules/
+
+# Python virtual environments (if any Python tools are added)
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# ==============================================================================
+# LOGS & TEMPORARY FILES
+# ==============================================================================
+
+# All log files
+logs/
+*.log
+*.log.*
+
+# Keep logs directory structure
+!logs/.gitkeep
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+~$*
+
+# Cache files
+*.cache
+.cache/
+__pycache__/
+
+# ==============================================================================
+# TEST FILES & DATA
+# ==============================================================================
+
+# Test directories
+tests/test_results/
+tests/coverage/
+tests/tmp/
+tests/fixtures/local/
+
+# Test outputs
+test_*.log
+*.test.json
+coverage.xml
+*.coverage
+
+# Test data (world files, large binary data)
+tests/data/worlds/
+*.mca
+*.dat
+*.dat_old
+
+# Keep test notes and fixtures
+!tests/*.md
+!tests/fixtures/
+
+# ==============================================================================
+# BACKUPS & ARCHIVES
+# ==============================================================================
+
+backups/
+*.backup
+*.bak
+*~
+
+# Archive directories
+ARCHIVE/
+archives/
+old/
+
+# Compressed archives
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# Keep important documentation archives
+!docs/**/*.zip
+!docs/**/*.tar.gz
+
+# ==============================================================================
+# MOD FILES & ORGANIZED CONTENT
+# ==============================================================================
+
+# Downloaded mods (users download their own)
+mods/
+*.jar
+
+# Organized mod outputs
+organized_mods/
+
+# Keep directory structure and documentation
+!mods/.gitkeep
+!mods/README.md
+!mods/client/DEPLOY_TO_CLIENT/
+!organized_mods/.gitkeep
+
+# ==============================================================================
+# DOCKER
+# ==============================================================================
+
+# Docker volumes and data
+docker-data/
+docker-volumes/
+
+# Docker override files (user-specific)
+docker-compose.override.yml
+
+# Keep the main docker-compose.yml
+!docker-compose.yml
+
+# ==============================================================================
+# BUILD ARTIFACTS
+# ==============================================================================
+
+# PowerShell compiled modules
+*.psm1.cache
+
+# Build outputs
+dist/
+build/
+out/
+
+# ==============================================================================
+# OPERATING SYSTEM FILES
+# ==============================================================================
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+
+# Linux
+.directory
+*.swp
+*~
+
+# ==============================================================================
+# IDE & EDITOR FILES
+# ==============================================================================
+
+# Visual Studio Code
+.vscode/settings.json
+.vscode/launch.json
+.vscode/tasks.json
+.vscode/*.code-workspace
+
+# Keep recommended extensions and shared configs
+!.vscode/extensions.json
+!.vscode/settings.example.json
+
+# JetBrains IDEs
+.idea/
+*.iml
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+[._]*.s[a-v][a-z]
+[._]*.sw[a-p]
+[._]s[a-rt-v][a-z]
+[._]ss[a-gi-z]
+[._]sw[a-p]
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+
+# ==============================================================================
+# PROJECT-SPECIFIC
+# ==============================================================================
+
+# Action history (contains user-specific data)
+action_history.json
+agent_history.json
+deployments/history.json
+
+# User-specific configurations
+config/local/
+config/*.local.json
+
+# Keep example configs
+!config/*.example.json
+
+# Generated reports and personal data files
+mod_classification.txt
+mod_list_full.txt
+MOD_CONFLICTS_REPORT.md
+Integration_Test_Report.md
+WORKSPACE_POLICIES.md
+
+# Binary files that shouldn't be in git
+*.pdf
+
+# Performance benchmarks (generated during testing)
+benchmarks/
+*.benchmark
+
+# Debug outputs
+debug/
+debug_*.txt
+
+# ==============================================================================
+# WHITELIST - ALWAYS INCLUDE THESE
+# ==============================================================================
+
+# Root-level documentation - always commit
+!README.md
+!CHANGELOG.md
+!CONTRIBUTING.md
+!SECURITY.md
+!LICENSE
+
+# docs/ - only include curated public documentation
+# (internal/archive docs stay on disk but aren't tracked)
+docs/*
+!docs/README.md
+!docs/03_ARCHITECTURE.md
+!docs/27_DEPLOYMENT_GUIDE.md
+!docs/28_QUICK_START.md
+!docs/MCP_TOOLS_REFERENCE.md
+!docs/AMP_API_COVERAGE.md
+!docs/AMP_API_GUIDE.md
+!docs/AMP_DOCKER_LAB.md
+!docs/AMP_LAB.md
+!docs/AMP_LIVE_VALIDATION.md
+!docs/RELEASE_EVIDENCE.md
+
+# Configuration examples - always commit
+!*.example
+!*.example.*
+!.env.mcp.example
+
+# Docker files - always commit
+!Dockerfile
+!docker-compose.yml
+!.dockerignore
+
+# GitHub workflows - always commit
+!.github/**
+
+# ==============================================================================
+# NOTES
+# ==============================================================================
+#
+# This .gitignore is configured for:
+# - Public GitHub repository: ryan-haver/amp-manager
+# - Docker images published to: ghcr.io/ryan-haver/amp-manager
+#
+# What IS committed:
+# - TypeScript workspaces (packages/), maintenance scripts (scripts/) and the optional bot (mineflayer-bot/)
+# - Curated public documentation (docs/ whitelist)
+# - Docker configuration (Dockerfile, docker-compose.yml)
+# - Example configurations (.env.mcp.example, config/*.example.json)
+# - GitHub workflows (.github/)
+#
+# What is NOT committed:
+# - Personal server configs (config/server_profiles.json, config/AMP_Instances.json, /workspace/)
+# - Credentials and runtime state (.env*, *_credentials.*, **/*.cred.json, /.amp-manager/, action-history.json)
+# - Logs, mods, backups, build artifacts, lab reports, and local agent files
+#
+# Users create their own private configs from .example templates outside version control.
+#
+# ==============================================================================

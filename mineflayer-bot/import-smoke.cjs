@@ -1,0 +1,28 @@
+const assert = require('node:assert/strict');
+const mineflayer = require('mineflayer');
+const minecraftData = require('minecraft-data');
+const { supportsBotVersion } = require('./lib/acceptance-options');
+assert.equal(supportsBotVersion('1.20.1', mineflayer, minecraftData), true);
+assert.equal(supportsBotVersion(mineflayer.latestSupportedVersion, mineflayer, minecraftData), true);
+assert.equal(supportsBotVersion('unknown-release', mineflayer, minecraftData), false);
+require('mineflayer-pathfinder');
+require('mineflayer-collectblock');
+require('minecraft-protocol-forge/src/client/autoVersionForge');
+const mcData = minecraftData('1.20.1');
+// jei-client-test.js depends on this shape: an object keyed by result item id whose values are arrays of variants.
+assert.equal(typeof mcData.recipes, 'object');
+assert.equal(Array.isArray(mcData.recipes), false);
+assert.ok(Object.values(mcData.recipes).every(Array.isArray));
+const diamond = mcData.itemsByName.diamond;
+assert.ok(mcData.recipes[diamond.id].length > 0);
+const { countRecipes, recipesForItem, ingredientCount } = require('./lib/recipes');
+assert.ok(countRecipes(mcData.recipes) >= Object.keys(mcData.recipes).length);
+assert.deepEqual(recipesForItem(mcData.recipes, diamond.id), mcData.recipes[diamond.id]);
+assert.ok(recipesForItem(mcData.recipes, diamond.id).every(recipe => recipe.result.id === diamond.id));
+assert.ok(ingredientCount(recipesForItem(mcData.recipes, diamond.id)[0]) > 0);
+for (const helper of Object.values({ ...require('./lib/mod-list'), ...require('./lib/kick-reasons') })) assert.equal(typeof helper, 'function');
+require('yggdrasil')({});
+const uuid = require('uuid');
+assert.equal(uuid.validate(uuid.v4()), true);
+assert.throws(() => uuid.v5('input', uuid.v5.DNS, Buffer.alloc(1)));
+console.log('Optional bot imports, auth-client construction and patched UUID bounds passed. No live connection attempted.');

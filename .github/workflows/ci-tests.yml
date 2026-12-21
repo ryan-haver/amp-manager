@@ -1,0 +1,71 @@
+name: Build, regression tests and MCP protocol
+# Pushes to main and release tags are verified through docker-publish.yml, which
+# calls this workflow, so a push trigger here would run the whole matrix twice.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22', '24']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - uses: actions/setup-python@v6
+        if: matrix.node == '24'
+        with:
+          python-version: '3.12'
+      - name: Verify optional Python launcher coverage
+        if: matrix.node == '24'
+        shell: bash
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/launcher-coverage
+        run: |
+          python -P -B -m pip install --only-binary=:all: coverage==7.10.7
+          python -P -B -m coverage run --branch --include=scripts/amp-lab.py scripts/test_amp_lab.py -q
+          python -P -B -m coverage report --show-missing --fail-under=100
+          python -P -B -m coverage run --branch --include=scripts/amp-docker-runtime.py scripts/test_amp_docker_runtime.py -q
+          python -P -B -m coverage report --show-missing --fail-under=100
+      - name: Verify Windows launcher coverage
+        if: matrix.os == 'windows-latest' && matrix.node == '24'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -GE ([version]'5.7.1'))) {
+            Install-Module -Name Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force
+          }
+          ./scripts/check-launcher-coverage.ps1
+      - run: npm ci
+      # Offline verification includes bot syntax. The full gate adds both dependency audits.
+      - run: npm run verify
+  container:
+    strategy:
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.platform == 'linux/arm64'
+      - run: docker compose config --quiet
+      - run: docker build --platform ${{ matrix.platform }} --target runtime -t amp-manager:test .
+      - run: node scripts/mcp-smoke.mjs --docker amp-manager:test
+      - run: docker build --platform ${{ matrix.platform }} --target with-bots -t amp-manager:bots-test .
+      - run: docker run --rm amp-manager:bots-test npm run test:imports --prefix mineflayer-bot
+      - run: docker run --rm --network none amp-manager:bots-test npm run test:protocol --prefix mineflayer-bot
+      - run: docker run --rm --network none amp-manager:bots-test npm run test:staging --prefix mineflayer-bot

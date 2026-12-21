@@ -1,0 +1,22 @@
+{
+  "name": "@amp-manager/types",
+  "version": "4.0.0",
+  "description": "Shared TypeScript interfaces, AMP API models, IGameAdapter contracts, and MCP response envelopes",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "private": true,
+  "license": "MIT"
+}
