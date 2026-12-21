@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   test:
+    timeout-minutes: 50
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -49,10 +50,15 @@ jobs:
       # Offline verification includes bot syntax. The full gate adds both dependency audits.
       - run: npm run verify
   container:
+    timeout-minutes: 20
     strategy:
       matrix:
-        platform: [linux/amd64, linux/arm64]
-    runs-on: ubuntu-latest
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,8 +66,6 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - uses: docker/setup-qemu-action@v3
-        if: matrix.platform == 'linux/arm64'
       - run: docker compose config --quiet
       - run: docker build --platform ${{ matrix.platform }} --target runtime -t amp-manager:test .
       - run: node scripts/mcp-smoke.mjs --docker amp-manager:test

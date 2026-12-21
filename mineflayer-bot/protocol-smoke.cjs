@@ -58,6 +58,9 @@ async function withProtocolServer(order, run, onJoin, gameVersion = version) {
     assert.equal(joins, 1, order);
   } finally {
     clearTimeout(timer);
+    for (const client of Object.values(server.clients || {})) {
+      client.socket?.destroy();
+    }
     const closed = once(server, 'close');
     server.close();
     await closed;
