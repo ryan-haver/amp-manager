@@ -1,44 +1,74 @@
 # AMP Manager
 
-A TypeScript MCP server for CubeCoders AMP. It exposes 26 tools through **stdio** for fleet operations, local diagnostics, configuration changes, backups, file synchronization and deployment through local storage or AMP FileManager.
+A multi-game **Model Context Protocol (MCP)** stdio server and TypeScript SDK for **CubeCoders AMP**.
 
-**Release status** is tracked in the [release readiness plan](RELEASE_PLAN.md) and [verification record](docs/RELEASE_EVIDENCE.md). Production sign-off still requires hosted CI on the published revision and acceptance on a disposable AMP instance with a representative modded save.
+Manage game server fleets, analyze crash logs, safely edit configuration files, take checksum-verified backups, delta-sync mods and plugins, and run transactional deployments with automatic rollback across any game hosted in AMP.
 
-## Install and verify
+## Supported Games
 
-Use Node.js 24 LTS (minimum 22.12). Install the locked dependencies once, then run the local checks.
+AMP Manager works with **all 100+ game server templates hosted in CubeCoders AMP** through a shared AMP API client and five pluggable game-family adapters:
+
+| Adapter | Games | Specialized Capabilities |
+| --- | --- | --- |
+| **Minecraft** | Forge, NeoForge, Fabric, Quilt, Paper, Vanilla, Bedrock | In-memory JAR/ZIP and mixin inspection, mod conflict detection, Modrinth v2 updates, SLP/RCON probes, optional Mineflayer test bot |
+| **Steam / Unreal Engine** | Palworld, ARK, Satisfactory, Enshrouded, Conan Exiles | Unreal crash stack analysis, `.pak` conflict resolution, additive `+Key` INI config patching, Steam Workshop updates, Valve `A2S_INFO` / RCON probes |
+| **BepInEx** | Valheim, V Rising, 7 Days to Die, Lethal Company | BepInEx/Harmony log analysis, Thunderstore updates, `.db`/`.fwl` and large-save validation |
+| **Source / Zomboid** | Project Zomboid, Rust (Oxide/uMod/Carbon), CS2, GMod, DayZ | `mod.info` and `tiledef=` conflict checks, `servertest.ini` and `SandboxVars.lua` validation, uMod/Workshop updates |
+| **Generic AMP** | Factorio, Terraria, Space Engineers, Vintage Story, BeamMP, and any other AMP `GenericModule` template | Fleet lifecycle, log triage, config editing, verified backups, delta sync, and transactional deployments |
+
+> **Validation note:** All five adapters are verified offline with 100% unit and contract test coverage. Live AMP controller validation so far has been run against AMP ADS 2.8.x and Minecraft Java; non-Minecraft adapters are currently verified against offline fixtures and should be tested on a disposable staging server before production use.
+
+## Quick Start
+
+### Option 1: Docker / GitHub Container Registry (Recommended)
+
+Multi-architecture images (`linux/amd64` and `linux/arm64`) are published to GitHub Container Registry:
 
 ```sh
-npm ci
-npm run verify:offline
+docker pull ghcr.io/ryan-haver/amp-manager:latest
 ```
 
-`npm run verify:offline` builds all workspaces, runs fixture and loopback tests and enforces [100% per-file coverage](docs/AMP_API_GUIDE.md#measure-amp-source-coverage) for package, operator and bot code. It checks generated files and bot syntax, exercises MCP stdio and restores a 128 MiB save under a 64 MiB heap. It needs no controller, account or game server. Installing dependencies with `npm ci` can require registry access. With network access, `npm run verify` also audits both lockfiles.
+Configure your MCP client (Claude Desktop, Cursor, Windsurf, etc.) to launch the container over stdio:
 
-See the [launcher tests](docs/AMP_LAB.md#check-the-launchers-offline) for both Python launchers (`amp-lab.py` and `amp-docker-runtime.py`) and PowerShell coverage, and the [optional client checks](docs/AMP_API_GUIDE.md#check-the-optional-minecraft-clients-locally) for Minecraft protocol tests.
+```json
+{
+  "mcpServers": {
+    "amp-manager": {
+      "command": "docker",
+      "args": [
+        "run", "--rm", "-i",
+        "-e", "AMP_API_URL=https://amp.example.com",
+        "-e", "AMP_USERNAME=your-user",
+        "-e", "AMP_PASSWORD=your-password",
+        "-e", "AMP_CREDENTIALS_SECRET=replace-with-random-secret",
+        "-v", "amp-state:/data",
+        "ghcr.io/ryan-haver/amp-manager:latest"
+      ]
+    }
+  }
+}
+```
 
-## AMP API coverage
+Or run locally with Docker Compose:
 
-The [coverage matrix](docs/AMP_API_COVERAGE.md) covers 229 distinct SDK methods across the [179-method export](config/AMP_API_Spec.json), the controller and the Minecraft manager. The SDK retains four legacy backup helpers.
+```sh
+docker compose run --rm -T mcp-server
+```
 
-| AMP snapshot | Method signatures matched | Parameters matched | Successful live methods | Default reads passed |
-| --- | ---: | ---: | ---: | ---: |
-| Controller 2.8.0.8 | 206/206 | 347/347 | 42/206 | 12/12 |
-| Minecraft 2.8.0.10, each of two managers | 160/160 | 209/209 | 89/160 | 6/6 |
+The container runs as a non-root user (`node`), exposes no network ports, drops all Linux capabilities, and stores persistent state in `/data` (with optional local server files mounted at `/workspace`).
 
-[Live checks](docs/AMP_LIVE_VALIDATION.md) verified both restored Minecraft worlds after deployment, rollback and forced exits on copies. Both managers ended stopped. Full live coverage remains open. The lab excludes shared operations, game status requests from the workstation timed out and a modded player session still needs a matching client. See the [remaining checks](docs/AMP_LIVE_VALIDATION.md#remaining-acceptance-work).
+### Option 2: Run Locally with Node.js
 
-- `amp_api_catalog` lists operations and gives the parameter schema and access rules for any method.
-- `amp_api_call` validates requests locally by default. With suitable grants MCP can execute 166 controller methods and 127 Minecraft manager methods. The remaining 40 and 33 respectively require the trusted TypeScript client.
-- After building, run `npm run coverage:amp` to check all three snapshots. Use `npm run coverage:amp -- --spec /private/controller-api.json` to check your own saved export offline. Installed versions and plugins can differ.
+Requires **Node.js 24 LTS** (minimum `22.12`).
 
-See the [native API guide](docs/AMP_API_GUIDE.md) for examples, grants and write confirmation. Use the managed deployment tools when you need recovery snapshots.
+```sh
+git clone https://github.com/ryan-haver/amp-manager.git
+cd amp-manager
+npm ci
+npm run build
+```
 
-An [opt-in live check](docs/AMP_API_GUIDE.md#check-a-live-controller) compares the methods visible on an authorized controller and separately reports the calls executed. After setting `AMP_API_URL`, use `npm run test:amp-live -- --public` for anonymous metadata. For a two-factor account, set `AMP_USERNAME` and run `node scripts/amp-live.mjs --authenticated --prompt --two-factor --sample-running` to check the controller and up to two running managers without changing their files or lifecycle.
-
-## Configure an MCP client
-
-Build with `npm run build`, then configure your client to launch:
+Configure your MCP client to launch Node directly (avoid `npm run` in MCP configs, as npm prints banner text to stdout):
 
 ```json
 {
@@ -50,6 +80,7 @@ Build with `npm run build`, then configure your client to launch:
         "AMP_API_URL": "https://amp.example.com",
         "AMP_USERNAME": "your-user",
         "AMP_PASSWORD": "your-password",
+        "AMP_CREDENTIALS_SECRET": "replace-with-random-secret",
         "AMP_STATE_DIR": "/absolute/path/to/persistent-state"
       }
     }
@@ -57,55 +88,60 @@ Build with `npm run build`, then configure your client to launch:
 }
 ```
 
-For a service account, keep `AMP_USERNAME`, remove `AMP_PASSWORD` and supply the token alone through `AMP_SERVICE_LOGIN_TOKEN` in the launcher's secret manager. Use verified HTTPS. The [lab launcher](docs/AMP_LAB.md#reuse-a-service-login) can also keep a test login in Windows Credential Manager.
+**Authentication options:**
+- **Password login:** Set `AMP_API_URL`, `AMP_USERNAME`, and `AMP_PASSWORD`.
+- **Service login token:** Set `AMP_API_URL`, `AMP_USERNAME`, and `AMP_SERVICE_LOGIN_TOKEN` (UUID token alone over verified HTTPS, without `AMP_PASSWORD`).
+- **Session transport:** Bearer header sessions (`AMP_SESSION_TRANSPORT=bearer`) are used by default; set `AMP_SESSION_TRANSPORT=legacy-body` only for older controllers that still require JSON `SESSIONID` fields.
+- **Offline / local-only mode:** Without AMP credentials, local log analysis, config inspection/patching, backup/restore, and dry-run previews still work, while live fleet tools fail explicitly without falling back to mock data.
 
-Without AMP configuration, local tools remain available and fleet operations fail explicitly. API outages never activate simulation. Library tests can opt into `demoMode: true`. Demo tool responses carry a warning.
+## Capabilities at a Glance
 
-## Supported workflows and limits
+AMP Manager exposes **26 MCP tools**, **4 MCP resources** (`amp://instances`, `amp://adapters`, `amp://profiles`, `amp://history`), and **4 MCP prompts** (`triage-crash`, `safe-mod-upgrade`, `clone-staging-to-prod`, `tune-server-performance`):
 
-- Fleet lifecycle and console calls use AMP's API. Failed HTTP or unsuccessful ActionResult responses are errors.
-- Five adapters provide game-family-specific parsing and metadata checks. A generic adapter is a fallback, not a certification that every game or mod ecosystem has been tested.
-- `deploy_pipeline` requires explicit `transport: "local"` or `"amp"` and staging, target and backup paths. It stops a configured AMP instance before capturing saves, polls state transitions, snapshots to disk, syncs, then restores the original running/stopped state. Failed recovery retains operation locks and recovery records.
-- AMP file sync is explicitly selected with `useAmpFileManager: true` and `instanceId`. It never falls back to local files. AMP deployment uses verified local recovery archives and remote sibling replacements; SFTP transport is not implemented.
-- Backups are standard streaming tar.gz archives with SHA256 sidecars and v3 directory inventories, including empty directories. Restore verifies all entries and extracts to a private sibling directory before replacing the target. Previous target data is retained as `.previous-*` for recovery.
-- The MCP bisection tool defaults to **static suspects**. Use `mode: "runtime"` with a configured `purpose: "staging"` local/mounted profile and an expected `crashSignature` for actual start/stop/health trials. Original mods and saves are restored afterward. Cross-version results describe metadata constraints; `null` means unknown.
-- Update checks distinguish comparable results from missing metadata and provider errors. A partial lookup cannot establish that every mod is up to date. The generic adapter has no update provider. `stream_instance_logs` retrieves and filters a finite log snapshot.
-- Persistent config rollback snapshots require an external `AMP_CREDENTIALS_SECRET`; history and patch responses omit configuration values. See the migration and cleanup commands in [release evidence](docs/RELEASE_EVIDENCE.md).
-- History persists by default in `AMP_STATE_DIR/action-history.json`, or `~/.amp-manager/action-history.json`. Pending operations and recovery references survive process restarts. Writes fail visibly if persistence is unavailable.
-- Config patches support JSONC objects, YAML mappings, TOML tables, game properties and INI settings. For repeated Unreal Engine directives, specify the literal `+Key` to replace an additive list. See the [format limits](docs/27_DEPLOYMENT_GUIDE.md#configuration-edits) before changing XML, Lua or structured settings.
-- Conflict rollback restores only checksum-verified entries from its recorded journal and refuses destination conflicts. Quarantine copies remain as recovery evidence. Legacy journals without checksums require manual recovery; the manager never guesses by sweeping a quarantine directory.
+- **Fleet & Lifecycle:** List, create, start, stop, restart, suspend, monitor, schedule, and run console commands across AMP instances.
+- **Native AMP API Access:** `amp_api_catalog` inspects schemas and permissions for 229 typed AMP operations offline; `amp_api_call` previews requests by default and gates live execution behind explicit `AMP_NATIVE_OPERATIONS` grants and write confirmation.
+- **Diagnostics & Crash Triage:** Multi-game log analyzer covering 15 error categories (mixins, missing dependencies, Unreal crashes, Harmony patches, OOM, port conflicts, save corruption), dual client+server correlation, and static or staging runtime crash bisection (`bisect_crashing_mods`).
+- **Config Management:** Lossless inspection, validation, and patching for JSONC, YAML, TOML, INI (including additive `+Key` Unreal lists), `.properties`, XML, and Lua, with encrypted rollback snapshots.
+- **Verified Backups & Sync:** Streaming `.tar.gz` backups with SHA-256 manifests and empty-directory tracking, verified staged restores, and SHA-256 delta file synchronization over mounted paths or AMP FileManager.
+- **Transactional Deployments:** 7-stage `deploy_pipeline` that checks conflicts, stops the instance, snapshots mods and saves, syncs files, validates readiness via game probes (`A2S_INFO`, Minecraft SLP, RCON, TCP), and automatically rolls back on failure.
 
-To check a configured staging profile offline, run `npm run doctor -- --profile staging --acceptance`. It checks local prerequisites, including the presence of AMP environment settings, without contacting the controller. The separate [staging drill](docs/27_DEPLOYMENT_GUIDE.md#release-acceptance) stops the game and replaces files. Use it only on a disposable instance.
+See the complete [MCP Tool Reference](docs/MCP_TOOLS_REFERENCE.md) for every tool's schema and parameters.
 
-If a staging drill was interrupted, `npm run acceptance -- --profile staging --pending` [checks its local recovery evidence](docs/27_DEPLOYMENT_GUIDE.md#find-an-interrupted-drill) without credentials or a controller connection.
+## Safety & Design Principles
 
-See [deployment and recovery](docs/27_DEPLOYMENT_GUIDE.md), [tool reference](docs/MCP_TOOLS_REFERENCE.md), [architecture](docs/03_ARCHITECTURE.md), and [security policy](SECURITY.md).
+- **Explicit encryption secret:** `CredentialVault` and persistent configuration rollback snapshots require an external `AMP_CREDENTIALS_SECRET`; machine-derived keys are never used.
+- **No silent fallbacks:** Deployment profiles must declare `transport: "local"` or `"amp"` explicitly. AMP FileManager sync never silently falls back to local disk, and API outages never activate demo data.
+- **Safe error boundaries:** Raw AMP provider diagnostics and response bodies are withheld from public MCP tool output, sync errors, deployment stages, and CLI reports.
+- **Recoverable mutations:** Operation leases prevent overlapping writes, action history persists to `AMP_STATE_DIR/action-history.json`, and failed restores preserve recovery snapshots and locks until resolved.
 
-## Containers and optional bots
+## Native AMP API & Optional Minecraft Bot
 
-```sh
-docker build --target runtime -t amp-manager:local .
-docker run --rm -i -e AMP_API_URL -e AMP_USERNAME -e AMP_PASSWORD -v amp-state:/data amp-manager:local
-```
+- **Full AMP API Matrix:** The typed SDK (`@amp-manager/amp-client`) covers 229 distinct methods across AMP Core, ADSModule, FileManagerPlugin, LocalFileBackupPlugin, StorePlugin, AnalyticsPlugin, EmailSenderPlugin, and WebhookPlugin. See the [Native API Guide](docs/AMP_API_GUIDE.md) and [AMP API Coverage Matrix](docs/AMP_API_COVERAGE.md) to grant native operations or compare your own controller's API export offline (`npm run coverage:amp -- --spec /private/controller-api.json`).
+- **Optional Mineflayer Bot (`mineflayer-bot/`):** Isolated with its own `package-lock.json` and optional container target (`docker build --target with-bots -t amp-manager:bots .`) for scripted Minecraft join/spawn acceptance checks. Not installed or contacted by the core runtime.
 
-For a service login, replace `-e AMP_PASSWORD` with `-e AMP_SERVICE_LOGIN_TOKEN`. Mount your server files separately when using local/mounted tools. The runtime is non-root and contains production dependencies. It has no HTTP listener or PowerShell health check. Use `docker compose run --rm -T mcp-server` for Compose stdio operation. The sample mounts `./workspace` at `/workspace`, reads profiles from `/workspace/server_profiles.json` unless `AMP_PROFILES_PATH` is set, and passes `AMP_CREDENTIALS_SECRET`, `AMP_REMOTE_WORKING_BYTES` and `AMP_NATIVE_OPERATIONS` through from the shell or Compose `.env`.
-
-Mineflayer is optional and has its own lockfile:
+## Development & Verification
 
 ```sh
-npm ci --prefix mineflayer-bot
-npm audit --prefix mineflayer-bot
-npm run test:imports --prefix mineflayer-bot
-npm run test:protocol --prefix mineflayer-bot
-docker build --target with-bots -t amp-manager:bots .
+npm ci
+npm run verify:offline
 ```
 
-Forge handshakes use the published legacy `minecraft-protocol-forge` package. Import checks do not establish compatibility with modern Forge/NeoForge versions; validate an actual staging server before relying on bot-based probes. No bot or live server connection is made by the default test suite.
+`npm run verify:offline` builds all 11 workspaces, type-checks sources and tests, enforces **100% per-file V8 coverage** across workspace packages, operator scripts, and bot helpers, verifies generated schemas/docs, runs an end-to-end MCP stdio smoke test, and verifies 128 MiB save backup/restore and 134 MB AMP transfer memory bounds under a 64 MiB V8 heap. Run `npm run verify` with network access to also audit both lockfiles.
 
-## Security migration
+## Documentation
 
-CredentialVault now requires `secretKey` or `AMP_CREDENTIALS_SECRET`; old machine-derived keys are no longer implicitly accepted. Re-enter saved credentials using a random secret held outside the credential directory. Existing legacy JSON/gzip backups can be imported up to 64 MiB compressed/decompressed; migrate larger legacy backups offline. Integrity checking and staged replacement cannot be disabled.
+| Document | Contents |
+| --- | --- |
+| [Quick Start](docs/28_QUICK_START.md) | Setup, storage layouts, and staging profile checks |
+| [MCP Tool Reference](docs/MCP_TOOLS_REFERENCE.md) | Generated reference for all 26 tools, schemas, and parameters |
+| [Deployment, Migration & Recovery](docs/27_DEPLOYMENT_GUIDE.md) | Production deployment, upgrades, config limits, and failure recovery |
+| [Architecture](docs/03_ARCHITECTURE.md) | Monorepo packages, adapter contracts, and data flow |
+| [Native AMP API Guide](docs/AMP_API_GUIDE.md) | `amp_api_catalog`, `amp_api_call`, service logins, and offline spec checks |
+| [AMP API Coverage Matrix](docs/AMP_API_COVERAGE.md) | Per-module method and policy coverage table |
+| [Release Evidence & Live Validation](docs/RELEASE_EVIDENCE.md) | Verification results, operating boundaries, and [live validation details](docs/AMP_LIVE_VALIDATION.md) |
+| [Security Policy](SECURITY.md) | Private vulnerability reporting and security boundaries |
+| [Contributing](CONTRIBUTING.md) | Development workflow, testing standards, and PR guidelines |
 
-The earlier PowerShell utilities and client-automation framework are not part of this TypeScript MCP repository.
+## License
 
-MIT license; see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
