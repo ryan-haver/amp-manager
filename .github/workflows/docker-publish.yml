@@ -100,25 +100,17 @@ jobs:
         docker tag amp-manager:arm64-test "$arm64"
         docker push "$amd64"
         docker push "$arm64"
-        amd64_digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$amd64")
-        arm64_digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$arm64")
+        amd64_digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$amd64" | grep -F "${repository}@" | head -n 1)
+        arm64_digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$arm64" | grep -F "${repository}@" | head -n 1)
+        test -n "$amd64_digest"
+        test -n "$arm64_digest"
         tags=()
         while IFS= read -r tag; do
           if [ -n "$tag" ]; then tags+=(-t "$tag"); fi
         done <<< "$RELEASE_TAGS"
         test "${#tags[@]}" -gt 0
         echo "Publishing multi-arch manifest from $amd64_digest and $arm64_digest"
-        # Wait briefly and retry if GHCR is still propagating ACLs on a newly created package.
-        published=0
-        for attempt in 1 2 3 4 5; do
-          if docker buildx imagetools create "${tags[@]}" "$amd64_digest" "$arm64_digest"; then
-            published=1
-            break
-          fi
-          echo "imagetools create attempt $attempt failed; retrying in 5s..."
-          sleep 5
-        done
-        test "$published" -eq 1
+        docker buildx imagetools create "${tags[@]}" "$amd64_digest" "$arm64_digest"
         printf '%s\n' "commit=$GITHUB_SHA" "amd64=$amd64_digest" "arm64=$arm64_digest" > release-evidence.txt
         cat release-evidence.txt >> "$GITHUB_STEP_SUMMARY"
     - uses: actions/upload-artifact@v4
