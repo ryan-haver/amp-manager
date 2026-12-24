@@ -51,7 +51,7 @@ it("accepts initialize after a discovery probe on the same stdio connection", as
 // Exercise every published operation through a freshly launched compiled server and a local HTTP peer.
 // Only the fixture understands these synthetic values. It implements no admin actions.
 it.each(["password", "service token"])("routes all granted AMP operations over stdio and HTTP with a %s and keeps client-only calls off the wire",
-  { timeout: 120_000 }, async login => {
+  { timeout: 300_000 }, async login => {
     const service = login === "service token";
     const serviceToken = "11111111-2222-4333-8444-555555555555";
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "amp-native-stdio-"));

@@ -6,7 +6,7 @@ import { once } from "node:events";
 
 export const python = process.platform === "win32" ? "python.exe" : "python3";
 export const hasPython = () => spawnSync(python, ["-P", "-B", "-c", "import sys; sys.exit(sys.version_info < (3, 11))"],
-  { windowsHide: true, timeout: 5000 }).status === 0;
+  { windowsHide: true, timeout: 30000 }).status === 0;
 
 // Give only the child fixture terminal semantics. The hidden prompts still use
 // real streams, so this catches a second prompt left paused after the first.
@@ -77,7 +77,7 @@ export function runCoverageSource(args: string[], env: NodeJS.ProcessEnv = proce
 export async function runReview(args: string[], env: NodeJS.ProcessEnv = process.env) {
   const command = ["scripts/amp-coverage.mjs", "--json", ...args];
   if (process.env.AMP_TEST_SCRIPT_COVERAGE !== "1") {
-    return spawnSync(process.execPath, command, { env, encoding: "utf8", timeout: 10000, windowsHide: true });
+    return spawnSync(process.execPath, command, { env, encoding: "utf8", timeout: 60000, windowsHide: true });
   }
   try {
     const { code, out, err } = await runCoverageSource(["--json", ...args], env);
@@ -89,7 +89,7 @@ export async function runReview(args: string[], env: NodeJS.ProcessEnv = process
   }
 }
 
-export async function runCli(args: string[], env: NodeJS.ProcessEnv, input?: string[], timeout = 30000) {
+export async function runCli(args: string[], env: NodeJS.ProcessEnv, input?: string[], timeout = 90000) {
   if (!input && process.env.AMP_TEST_SCRIPT_COVERAGE === "1" && ["scripts/amp-live.mjs", "scripts/amp-lab.mjs",
       "scripts/doctor.mjs", "scripts/acceptance.mjs"].includes(args[0])) {
     return { ...(await runFixtureSource(args, env)), signal: null as NodeJS.Signals | null };

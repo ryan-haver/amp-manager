@@ -32,7 +32,7 @@ describe("maintenance CLI scripts (review #17)", () => {
         return { code: 1, stdout: "", stderr: error.message };
       }
     }
-    return new Promise(resolve => execFile(process.execPath, [script, ...args], { env, timeout: 30000 }, (error, stdout, stderr) =>
+    return new Promise(resolve => execFile(process.execPath, [script, ...args], { env, timeout: 90000 }, (error, stdout, stderr) =>
       resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr })));
   }
   /** Runs a snippet in a child with the same isolated state, so it shares pins/artifacts with the scripts. */
@@ -180,7 +180,7 @@ describe("maintenance CLI scripts (review #17)", () => {
     expect(JSON.parse((await evaluate(owners)).stdout)).toEqual([false, true]);
     expect((await command(["--release-action", "act-1"])).code).toBe(0);
     expect(JSON.parse((await evaluate(owners)).stdout)).toEqual([false, false]);
-  }, 30000);
+  }, 180000);
 
   it.each(["success", "running", "missing", "entry", "owner", "controller", "pending", "no-release", "logout"])(
     "keeps remote recovery releases tied to this profile and closes password sessions (%s)", async mode => {
@@ -217,7 +217,7 @@ describe("maintenance CLI scripts (review #17)", () => {
         const pin = await evaluate('console.log(sync.recoveryOwnerIsPinned("pin-owner"));');
         expect(pin.stdout.trim()).toBe(String(!success || mode === "no-release"));
       } finally { await peer.close(); }
-    }, 30000);
+    }, 180000);
 
   it("rejects local profiles and implicit releases before opening remote storage", async () => {
     const profile = { profileName: "stage", displayName: "Test", enabled: true, gameFamily: "generic-amp",

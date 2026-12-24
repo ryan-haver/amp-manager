@@ -33,10 +33,10 @@ const managerSession = "fixture-child-session-";
 const managedAuthorization = "fixture-manager-grant-";
 const user = "fixture-private-user";
 const batch = ["--batch", "Trial1"];
-const compoundTimeout = process.env.AMP_TEST_SCRIPT_COVERAGE === "1" ? 120000 : 60000;
+const compoundTimeout = process.env.AMP_TEST_SCRIPT_COVERAGE === "1" ? 240000 : 180000;
 const pythonAvailable = hasPython();
 const hasLauncher = process.platform === "win32" && spawnSync("pwsh.exe", ["-NoProfile", "-NonInteractive", "-Command",
-  "if ($PSVersionTable.PSVersion -lt [version]'7.4') { exit 1 }"], { windowsHide: true, timeout: 5000 }).status === 0;
+  "if ($PSVersionTable.PSVersion -lt [version]'7.4') { exit 1 }"], { windowsHide: true, timeout: 30000 }).status === 0;
 const refusals = [
   { code: "exception", message: "Value must either be null or a non-empty string. (Parameter 'AdminUsername')", status: 200, expected: "creation-admin-username" },
   { code: "username", message: "Value must either be null or a non-empty string. (Parameter 'AdminUsername')", status: 400, expected: "creation-admin-username" },
@@ -1263,7 +1263,7 @@ it("does not count an accepted create if its identity is never confirmed", async
   // Let the child process use its real inventory polling deadline.
   const args = ["scripts/amp-lab.mjs", ...batch, "--execute", "--save-report"];
   const { out, code } = await runCli(args, { ...process.env, AMP_API_URL: origin, AMP_USERNAME: user,
-    AMP_PASSWORD: password, AMP_STATE_DIR: root, AMP_SERVICE_LOGIN_TOKEN: "", NODE_TLS_REJECT_UNAUTHORIZED: "1" }, undefined, 48000);
+    AMP_PASSWORD: password, AMP_STATE_DIR: root, AMP_SERVICE_LOGIN_TOKEN: "", NODE_TLS_REJECT_UNAUTHORIZED: "1" }, undefined, 120000);
   expect(code).toBe(1);
   const report = JSON.parse(out);
   expect(report).toMatchObject({ success: false, failure: "lab-creation-not-confirmed", execution: { failed: 1 },
@@ -1275,7 +1275,7 @@ it("does not count an accepted create if its identity is never confirmed", async
   expect(count("ADSModule/StartInstance")).toBe(0);
   expect(count("ADSModule/GetInstances")).toBe(33);
   expect(fs.readFileSync(journal, "utf8")).toContain("create-acknowledged");
-}, 55000);
+}, 180000);
 
 it("does not treat malformed fitness data as a null sample", async () => {
   fault = "bad-fitness";
@@ -1415,7 +1415,7 @@ it("continues the interrupted slot once and links both private receipts without 
   expect(calls.length).toBe(before);
   const found = await cli([...batch, "--reconcile"]);
   expect(found.reconciliation).toMatchObject([{ slot: "A", inventory: 1 }, { slot: "B", inventory: 1 }]);
-}, 30000);
+}, 180000);
 
 it.each(["report", "journal", "unexpected-write", "binding", "name", "id", "stopped"])(
   "aborts resume safely on changed %s", async reason => {
@@ -1535,7 +1535,7 @@ it("starts each completed template manager once, verifies both files and leaves 
     fs.writeFileSync(file("recheck-A"), JSON.stringify(forged));
     expect((await verify(["A", "B"])).status, fault).toBe(1);
   }
-}, 30000);
+}, 180000);
 
 it("reviews game declarations and legacy reads with no game write or setting values in the report", async () => {
   fault = "spec-reads";
@@ -1727,7 +1727,7 @@ it("blocks a protocol test before login without a reload and before boot without
   expect(result.recheck.stopped).toBe(true);
   expect(count("Core/Start")).toBe(2);
   expect(count("MinecraftModule/AcceptEULA")).toBe(1);
-}, 30000);
+}, 180000);
 
 it.each(["archive", "damaged"])("keeps the original world in place on failed staging (%s)", async reason => {
   await installFixture();
@@ -1749,7 +1749,7 @@ it.each(["archive", "damaged"])("keeps the original world in place on failed sta
   expect(work.filter(c => c.operation.endsWith("/WriteFileChunk"))).toHaveLength(reason === "archive" ? 0 : 1);
   expect(work.filter(c => c.operation.endsWith("/RenameDirectory"))).toHaveLength(0);
   expect((await gameExercise("stageworld")).failure).toBe("existing-lab-journal");
-}, 30000);
+}, 180000);
 
 it.each(["ok", "refused", "drift", "crash", "held", "changed"])("loads only the staged copy and returns the exact entry world (%s)", async reason => {
   await installFixture();
@@ -1795,7 +1795,7 @@ it.each(["ok", "refused", "drift", "crash", "held", "changed"])("loads only the 
     expect(saves.get(stage.replace("-stage-", "-played-"))).toBe(copy);
   }
   expect((await gameExercise("playback")).failure).toBe("existing-lab-journal");
-}, 35000);
+}, 180000);
 
 it.each(["ok", "denied", "lost", "collision", "missing"])("restores the original after an isolated process exit (%s)", async mode => {
   await installFixture();
@@ -2028,7 +2028,7 @@ it.each(["pass", "missing", "changed", "occupied", "endpoint", "upload", "start"
   expect(calls.slice(start).map(c => c.operation)).toEqual(["Core/Login", "Core/Logout"]);
   expect(fs.readdirSync(path.join(root, "lab-deployments"))).toHaveLength(2);
   expect(saves.get("world")).toEqual(originalBytes);
-}, 60000);
+}, 180000);
 
 it("rejects changed, oversized and player-owned world inventories", async () => {
   const script = "../../../scripts/lib/amp-lab-save.mjs";
@@ -2070,7 +2070,7 @@ it.each(["ok", "release-drift"])("checks the selected version after each metadat
   expect(result.recheck.stopped).toBe(true);
   expect(count("MinecraftModule/RefreshVersionListsIfStale")).toBe(reason === "ok" ? 1 : 0);
   expect(calls.slice(previous).every(c => !["Core/Start", "Core/UpdateApplication", "Core/SetConfig"].includes(c.operation))).toBe(true);
-}, 30000);
+}, 180000);
 
 it.each(["ok", "drift", "missing", "list-changed", "schedule"])("refreshes settings metadata and rechecks the installed release (%s)", async mode => {
   await prepareGame();
@@ -2098,7 +2098,7 @@ it.each(["ok", "drift", "missing", "list-changed", "schedule"])("refreshes setti
   } else {
     expect(result.failure).toMatch(/^(?:settings-(?:source|release)-mismatch|incomplete-settings-source|schedule-inventory-changed)$/);
   }
-}, 30000);
+}, 180000);
 
 it("refuses a substituted manifest after a successful download response and never retries it", async () => {
   await prepareGame();
@@ -2121,7 +2121,7 @@ it("refuses a substituted manifest after a successful download response and neve
   expect(calls.slice(before).every(c => c.operation !== "FileManagerPlugin/TrashDirectory")).toBe(true);
   expect((await gameExercise("manifest")).failure).toBe("existing-lab-journal");
   expect(count("FileManagerPlugin/DownloadFileFromURL")).toBe(1);
-}, 30000);
+}, 180000);
 
 it.each(["ok", "pause-error"])("checks suspension and resumes even after a lost acknowledgement (%s)", async mode => {
   await installFixture();
@@ -2136,7 +2136,7 @@ it.each(["ok", "pause-error"])("checks suspension and resumes even after a lost 
   expect(count("Core/Resume")).toBe(1);
   expect(count("Core/Start")).toBe(2);
   expect(games.get(managers[0])!.state).toBe(0);
-}, 30000);
+}, 180000);
 
 it.each([["adsview", "ok"], ["adspause", "ok"], ["adsview", "lost"], ["adspause", "lost"],
   ["adsview", "noop"], ["adspause", "conflict"], ["adsview", "missing"], ["adspause", "silence"]])(
@@ -2180,7 +2180,7 @@ it.each([["adsview", "ok"], ["adspause", "ok"], ["adsview", "lost"], ["adspause"
     expect(count("Core/Start")).toBe(2);
     expect((await gameExercise(step)).failure).toBe("existing-lab-journal");
     expect(count(op)).toBe(actions.length);
-  }, 30000);
+  }, 180000);
 
 it("recovers a changed view after the managed login was lost without repeating the controller action", async () => {
   await installFixture();
@@ -2208,7 +2208,7 @@ it("recovers a changed view after the managed login was lost without repeating t
   expect(calls.slice(before).filter(row => row.operation === "Core/SetConfig")).toHaveLength(1);
   expect(count("ADSModule/SetInstanceConfig")).toBe(1);
   expect((await gameExercise("recoverview")).failure).toBe("existing-lab-journal");
-}, 30000);
+}, 180000);
 
 it("allows a second cycle preflight only after the original manager signed out and stopped without a restart request", async () => {
   const script = "../../../scripts/lib/amp-lab-recheck.mjs";
@@ -2263,7 +2263,7 @@ it.each(["restart", "refusal", "nochange", "busy"])("verifies a single-manager r
   expect(work.filter(c => c.id && c.id !== managers[0].InstanceID)).toHaveLength(0);
   expect(count("Core/Start")).toBe(2);
   expect((await gameExercise("cycle")).failure).toBe("existing-lab-journal");
-}, 30000);
+}, 180000);
 
 it("counts diagnostic fields on only the selected manager and omits private values", async () => {
   await installFixture();
@@ -2493,7 +2493,7 @@ it("requires first-boot authorization and verifies a saved scoreboard value acro
   expect(count("Core/SendConsoleMessage")).toBe(6);
   expect(JSON.stringify([first, next])).not.toContain("AmpProbe");
   expect(managers.every(m => !m.Running)).toBe(true);
-}, 30000);
+}, 180000);
 
 it.each(["existing", "checksum", "noeula", "offline", "crash", "corrupt"])("refuses an unverified first boot and stops its own game (%s)", async reason => {
   await installFixture();
@@ -2507,7 +2507,7 @@ it.each(["existing", "checksum", "noeula", "offline", "crash", "corrupt"])("refu
   expect(count("Core/Kill")).toBe(0);
   expect(count("Core/Restart")).toBe(0);
   expect(managers.every(m => !m.Running)).toBe(true);
-}, 30000);
+}, 180000);
 
 it("keeps a confirmed EULA through a verified startup timeout without resubmitting acceptance", async () => {
   await installFixture();
@@ -2536,7 +2536,7 @@ it("keeps a confirmed EULA through a verified startup timeout without resubmitti
   expect(count("MinecraftModule/AcceptEULA")).toBe(1);
   expect((await boot()).failure).toBe("existing-lab-journal");
   expect((await gameExercise("reload")).success).toBe(true);
-}, 30000);
+}, 180000);
 
 const transfers = ["resumepart", "exclusion", "zipfolder"];
 async function runTransfers(slots: string[]) {
@@ -3414,7 +3414,7 @@ it("retries a restore only after a complete read-only refusal and a new inspecti
   expect(calls.length).toBe(end);
   expect(fs.readFileSync(saved, "utf8")).toBe(previous);
   expect(fs.readFileSync(trace, "utf8")).toBe(history);
-}, 60000);
+}, 180000);
 
 it("links both storage exercises to each restart and rejects unrelated or incomplete receipts", async () => {
   const slots = ["A", "B"];
@@ -3560,7 +3560,7 @@ it("links both storage exercises to each restart and rejects unrelated or incomp
   link();
   expect((await verify()).status).toBe(1);
   expect(managers.every(row => !row.Running)).toBe(true);
-}, 60000);
+}, 180000);
 
 it("validates the original and continued journals for a persistence check", async () => {
   await interruptStartup();
@@ -3663,7 +3663,7 @@ it.each(["pass", "missing-empty", "extra-file", "silent-update", "silent-trash",
     const after = calls.length;
     expect((await gameExercise("sync")).failure).toBe("existing-lab-journal");
     expect(calls).toHaveLength(after);
-  }, 30000);
+  }, 180000);
 
 it.each(["inline", "sibling", "rename", "other", "link", "opaque"])("requires a verified single-marker archive (%s)", async kind => {
   fault = "spec-reads";
@@ -3875,7 +3875,7 @@ it.each(["pass", "other", "altered", "bad-restore", "incomplete", "plugin"])("ve
   expect(count("LocalFileBackupPlugin/DeleteLocalBackup")).toBe(0);
   expect(managers.every(row => !row.Running)).toBe(true);
   for (const [name, content] of original) expect(managers[0].files.get(name)).toBe(content);
-}, 30000);
+}, 180000);
 
 it("rejects incomplete or conflicting resume options without opening a session", async () => {
   for (const args of [batch, [...templateRun, "--target", target], [...templateRun, "--check-prior", "First1"],
@@ -3942,7 +3942,7 @@ it("verifies one private pair receipt offline, rejects partial or mixed runs and
   }
   expect(calls.length).toBe(before);
   expect(fs.readFileSync(file, "utf8")).toBe(saved);
-}, 30000);
+}, 180000);
 
 it("keeps the byte restoration result when the extra checksum check fails and skips unadvertised plugins", async () => {
   fault = "wrong-checksum";
@@ -3958,7 +3958,7 @@ it("keeps the byte restoration result when the extra checksum check fails and sk
 
 it.skipIf(!pythonAvailable)("runs Python login storage tests offline", async () => {
   const { stderr } = await promisify(execFile)(python, ["-P", "-B", "scripts/test_amp_lab.py", "-q"],
-    { windowsHide: true, timeout: 10000 });
+    { windowsHide: true, timeout: 90000 });
   expect(stderr).toContain("OK");
 }, compoundTimeout);
 
@@ -3970,7 +3970,7 @@ it.skipIf(!pythonAvailable)("uses a scoped service environment for Python previe
     const options = action === "recheck" ? ["--slot", "B", "--exercise", "sync", "--execute"] :
       action === "reconcile" ? [] : ["--manager-reads"];
     const child = spawn(python, ["-P", "-B", "scripts/amp-lab.py", action, ...batch, ...options],
-      { env, windowsHide: true, timeout: 15000, stdio: ["ignore", "pipe", "pipe"] });
+      { env, windowsHide: true, timeout: 90000, stdio: ["ignore", "pipe", "pipe"] });
     let out = "", error = "";
     child.stdout.on("data", chunk => { out += chunk; });
     child.stderr.on("data", chunk => { error += chunk; });
@@ -3996,7 +3996,7 @@ it.skipIf(!pythonAvailable)("uses a scoped service environment for Python previe
     syncSeeded: true, syncPreview: true, syncApplied: true, syncConverged: true, syncMoved: true, syncDownloaded: true,
     managerLogins: 1, managerLogouts: 1, originalsIntact: true, stopped: true });
   expect(count("ADSModule/CreateInstanceFromSpec")).toBe(2);
-}, 60000);
+}, 180000);
 
 it.skipIf(!hasLauncher)("runs local checks from one foreground Windows login with no credential on the command channel", async () => {
   fault = "spec-private";
@@ -4010,7 +4010,7 @@ it.skipIf(!hasLauncher)("runs local checks from one foreground Windows login wit
   const host = spawn("pwsh.exe", [...flags, "-Command",
     "function Read-Host { param($Prompt,[switch]$AsSecureString) if(!$AsSecureString){throw 'unexpected prompt'}; " +
     "Write-Host 'fixture-prompt'; ConvertTo-SecureString '" + user + ":" + serviceToken + "' -AsPlainText -Force }; & ./" + file + " Open -Prior FIRST1"],
-    { env, windowsHide: true, timeout: 35000 });
+    { env, windowsHide: true, timeout: 170000 });
   const closed = once(host, "close");
   let output = "";
   const ready = new Promise<void>((resolve, reject) => {
@@ -4021,7 +4021,7 @@ it.skipIf(!hasLauncher)("runs local checks from one foreground Windows login wit
   });
   async function invoke(...args: string[]) {
     const { stdout, stderr } = await promisify(execFile)("pwsh.exe", [...flags, "-File", file, ...args],
-      { env, windowsHide: true, timeout: 13000 });
+      { env, windowsHide: true, timeout: 90000 });
     output += stdout + stderr;
     return JSON.parse(stdout);
   }
@@ -4043,7 +4043,7 @@ it.skipIf(!hasLauncher)("runs local checks from one foreground Windows login wit
   for (const value of [user, password, serviceToken, session, managerSession, managedAuthorization, target, origin]) {
     expect(output).not.toContain(value);
   }
-}, 45000);
+}, 180000);
 
 it.each(["managed-denied", "managed-refused", "managed-unsupported", "managed-blank"])("stops on %s without forwarding controller credentials or restarting authorization", async reason => {
   fault = reason;

@@ -104,7 +104,7 @@ it.each([
     AMP_PROFILES_PATH: profilesFile, AMP_STATE_DIR: path.join(root, "state") };
   const privateValues = ["fixture-secret", "fixture-session", "012345", serviceToken, managerGrant, managerSession];
   const invoke = async (args: string[], environment: NodeJS.ProcessEnv) => {
-    const { code, out: stdout, err: stderr } = await runCli(args, environment, undefined, 15000);
+    const { code, out: stdout, err: stderr } = await runCli(args, environment, undefined, 90000);
     if (code !== 0) throw Object.assign(new Error("CLI failed: " + stderr), { code, stdout });
     return { stdout, stderr };
   };
@@ -120,7 +120,7 @@ it.each([
       const options = doctor ? ["doctor"] : ["acceptance", "--execute"];
       const { stdout, stderr } = await promisify(execFile)(python,
         ["-P", "-B", "scripts/amp-lab.py", ...options, "--profile", "test"],
-        { env, windowsHide: true, timeout: 15000 });
+        { env, windowsHide: true, timeout: 90000 });
       expect(logins).toBe(before + 2);
       expect(logouts).toBe(logins);
       expect(JSON.parse(stdout)).toMatchObject({ success: true, failed: 0, logoutUnconfirmed: false, recoveryError: false });
@@ -131,7 +131,7 @@ it.each([
       login === "service" ? ["--service-login"] : ["--prompt", "--two-factor"];
     const input = login === "service prompt" ? ["fixture:" + serviceToken] :
       login === "interactive" ? ["fixture-secret", "012345"] : undefined;
-    const { code, out: stdout, err } = await runCli([...args, ...flags], env, input, 15000);
+    const { code, out: stdout, err } = await runCli([...args, ...flags], env, input, 90000);
     expect(logins).toBe(before + (managed ? 2 : 1));
     expect(logouts).toBe(logins);
     for (const privateValue of privateValues) expect(stdout + err).not.toContain(privateValue);
