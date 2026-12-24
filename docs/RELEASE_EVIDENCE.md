@@ -1,6 +1,6 @@
 # Release evidence and operating boundaries
 
-Updated 2026-12-21. The TypeScript server includes regression coverage across all 16 architecture and safety areas (R01–R16), source-safe AMP provider error handling, Vite `^8.4.4` (`GHSA-p4f5-76q4-ffq7` resolved), 100% per-file V8 coverage across **63 workspace, 65 lab/operator/Docker and 15 optional bot files**, 100% Python branch coverage across both launchers, and 100% Windows Pester command coverage. Hosted CI on the public repository, container image publication and live modded staging acceptance remain external sign-off gates. The [local verification matrix](AMP_LIVE_VALIDATION.md#local-verification-matrix) records the exact offline results.
+Updated 2026-12-23. The TypeScript server includes regression coverage across all 16 architecture and safety areas (R01–R16), source-safe AMP provider error handling, Vite `^8.4.4` (`GHSA-p4f5-76q4-ffq7` resolved), 100% per-file V8 coverage across **63 workspace, 65 lab/operator/Docker and 15 optional bot files**, 100% Python branch coverage across both launchers, and 100% Windows Pester command coverage. Hosted CI on the public repository, container image publication and live modded staging acceptance remain external sign-off gates. The [local verification matrix](AMP_LIVE_VALIDATION.md#local-verification-matrix) records the exact offline results.
 
 ## December changes
 
@@ -13,7 +13,8 @@ Updated 2026-12-21. The TypeScript server includes regression coverage across al
 | Staging | Both mounted and AMP FileManager CLI runs use a local HTTP fixture. Tests interrupt final cleanup, retry from a fresh process, reject a changed save path and reject a second replay. A real startup error cannot satisfy the planned-failure check. |
 | Interrupted drill | With an empty report, `--pending` finds the correct action ID and verifies local archives. Both transports leave the fixture inventory and bytes unchanged and send zero requests during inspection. Tests distinguish absent history, incomplete capture, profile mismatch, substituted evidence and damaged archives. |
 | Profile discovery | Explicit local file previews list proposed names. Tests cover invalid options, stale or locked profiles, an interrupted rename, preserved settings and an isolated demo fleet. |
-| Protocol | An MCP SDK client launches the compiled server over stdio, checks 26 tools, four resources and four prompts, edits a temporary world setting, verifies previews and redaction, and checks restored data and rollback status. |
+| Protocol | The MCP SDK 2.5.0 client runs the stdio workflow twice, once pinned to `2026-07-28` and once with legacy `initialize`. Each run checks 26 tools, four static resources, four prompts, four skills, structured responses, progress, completion, elicitation, subscriptions, redaction, restore and rollback. A separate fixture sends discovery and legacy initialization on one pipe and calls the `get_history` alias. |
+| Streamable HTTP | Web-standard requests use an in-memory verifier. Fixtures cover private cache lifetimes, SSE updates, scope challenges on canonical tools and aliases, routing headers, signed form retries, opt-in tracing, task ownership, expiry and cancellation. |
 | Native AMP contracts | The coverage gate compares the export, generated table, SDK bindings, MCP operation names, access policy and [method reference](AMP_API_COVERAGE.md). Tests cover response decoding, request shapes, preview, confirmation, expiry without replay, overlapping mutations and history. |
 
 The workspace build runs before the full test type check. The default suite uses temporary state, profiles and fixture credentials. Its AMP simulations and provider tests require no external accounts. Run `npm run verify:offline` after installing the locked dependencies. With network access, `npm run verify` also checks the core and optional bot lockfiles against the registry.
@@ -58,6 +59,21 @@ In December 2026, an authorized HTTPS check reached an AMP 2.8.0.8 test controll
 No controller address, instance identifiers, credentials, session material or raw service payloads are recorded here. Both [lab managers](AMP_LAB.md) passed deployment and rollback on fresh copies of the saved worlds with [stopped](AMP_LIVE_VALIDATION.md#live-deployment-and-rollback) and [running](AMP_LIVE_VALIDATION.md#deployment-with-a-running-entry) games. The [game acceptance drill](27_DEPLOYMENT_GUIDE.md#release-acceptance) still needs a representative modded deployment, a reachable game and a compatible client.
 
 ## Local verification
+
+### MCP SDK 2.5.0 and the 2026-07-28 protocol
+
+The [MCP 2.x guide](MCP_V2.md) describes the supported features and the operator setup. These checks ran on 2026-12-12 in the local working tree with fixture data. No hosted deployment, external OAuth provider or live controller was exercised for this migration.
+
+| Check | Result |
+| --- | --- |
+| Windows, Node 22.23.4, 24.22.2 and 26.15.0 | `npm run verify:offline` passed on each version. Each run passed 2,022 tests in 94 files with two skips. |
+| Linux, Node 24.24.0 Alpine | Docker validation passed 2,019 tests in 94 files with five skips. The stdio checks use an explicit progress token so a single buffered pipe read can contain all notifications and the final result. |
+| Production image | The non-root runtime ran with networking disabled, without the MCP test client, SDK v1 or TypeScript source. Both stdio workflows passed. An in-process HTTP check completed a Tasks v2 read and listed all four skills. |
+| Additional verification | The generated catalog matched 179 bundled methods and 285 parameter signatures. The checks included the four backup methods, the generated tool reference, a 128 MiB save round trip under a 64 MiB heap and syntax checks for 13 bot entry points and helpers. |
+
+On 2026-12-23 this work was merged with the later adapter and error-handling fixes and checked again on Windows with Node 26.15.1. The workspace coverage run passed 5,647 tests with two skips and covered every line, branch, function and statement in 69 source files. Both stdio handshakes, the type check, the tool reference, the AMP contracts and the backup and transfer memory checks also passed. The hosted release run covers Windows and Linux on Node 22 and 24 and both container platforms.
+
+The protocol tests distinguish completed tool errors from failed requests. They also verify that one interrupted registry request leaves a second read on the same adapter active. The HTTP verifier, target operator, OpenTelemetry provider and any network listener belong to the embedding application.
 
 ### Authenticated workflows and lab provisioning
 

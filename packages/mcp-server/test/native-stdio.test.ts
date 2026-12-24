@@ -1,5 +1,5 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client, type JSONRPCMessage } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +7,46 @@ import { expect, it } from "vitest";
 import { AMP_OPERATIONS } from "@amp-manager/amp-client";
 import { fixtureOperations as operations, startNativePeer } from "../../amp-client/test/native-peer.js";
 import { nativePolicy } from "../src/native-policy.js";
+
+// The SDK's pinned stdio client runs discovery in a separate process. A host
+// probing on the original pipe can still choose legacy initialization there.
+it("accepts initialize after a discovery probe on the same stdio connection", async () => {
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ["packages/mcp-server/dist/index.js", "--stdio"],
+    env: { AMP_STATE_DIR: process.env.AMP_STATE_DIR!, AMP_PROFILES_PATH: process.env.AMP_PROFILES_PATH! },
+  });
+  const request = (id: number, method: string, params: Record<string, unknown>) =>
+    new Promise<JSONRPCMessage>((resolve, reject) => {
+      transport.onmessage = resolve;
+      transport.onerror = reject;
+      transport.onclose = () => reject(new Error(`Server closed before answering ${method}`));
+      transport.send({ jsonrpc: "2.0", id, method, params }).catch(reject);
+    });
+  const clientInfo = { name: "probe-test", version: "1.0.0" };
+  try {
+    await transport.start();
+    const discovery = await request(1, "server/discover", { _meta: {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": clientInfo,
+      "io.modelcontextprotocol/clientCapabilities": {},
+    } });
+    expect(discovery).toMatchObject({ id: 1, result: { supportedVersions: expect.arrayContaining(["2026-07-28"]) } });
+    const init = await request(2, "initialize", { protocolVersion: "2025-11-25", clientInfo, capabilities: {} });
+    expect(init).toMatchObject({ id: 2, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } });
+    expect(init).not.toHaveProperty(["result", "capabilities", "extensions", "io.modelcontextprotocol/tasks"]);
+    expect(init).not.toHaveProperty("result.resultType");
+    await transport.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const reply = await request(3, "tools/call", { name: "get_history", arguments: {} });
+    expect(reply).toMatchObject({ id: 3, result: { isError: false, content: [{ type: "text" }] } });
+    expect(reply).toMatchObject({ result: { structuredContent: { ok: true, tool: "get_action_history" } } });
+    expect(reply).not.toHaveProperty("result.resultType");
+    const list = await request(4, "tools/list", {});
+    expect(list).not.toHaveProperty("result.ttlMs");
+    expect(list).not.toHaveProperty("result.cacheScope");
+  } finally {
+    await transport.close();
+  }
+});
 
 // Exercise every published operation through a freshly launched compiled server and a local HTTP peer.
 // Only the fixture understands these synthetic values. It implements no admin actions.
@@ -18,7 +58,9 @@ it.each(["password", "service token"])("routes all granted AMP operations over s
     const state = path.join(root, "state");
     const peer = await startNativePeer("bare");
     const { calls } = peer;
-    const client = new Client({ name: "local-native-test", version: "1.0.0" });
+    const client = new Client({ name: "local-native-test", version: "1.0.0" }, {
+      versionNegotiation: { mode: { pin: "2026-07-28" } },
+    });
     try {
       const allowed = AMP_OPERATIONS.filter(op => nativePolicy(op).access !== "client");
       const transport = new StdioClientTransport({
@@ -31,6 +73,7 @@ it.each(["password", "service token"])("routes all granted AMP operations over s
         },
       });
       await client.connect(transport);
+      expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
       const catalog = await client.callTool({ name: "amp_api_catalog", arguments: {} });
       const catalogBody = JSON.parse((catalog.content as Array<{ text: string }>)[0].text);
       expect(catalogBody.data.operations).toHaveLength(operations.length);

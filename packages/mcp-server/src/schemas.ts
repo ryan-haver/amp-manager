@@ -5,7 +5,11 @@
  * for AMP Manager v4.0.
  */
 import { AMP_OPERATIONS, AMP_CONTRACT_PROFILES } from "@amp-manager/amp-client";
+import type { JSONObject } from "@modelcontextprotocol/server";
 import { NATIVE_AREAS } from "./native-policy.js";
+
+/** The SDK's LATEST_PROTOCOL_VERSION identifies the legacy initialize default. */
+export const AMP_MCP_DISCOVERY_VERSION = "2026-07-28";
 
 export interface McpToolDefinition {
   name: string;
@@ -19,7 +23,7 @@ export interface McpToolDefinition {
     | "testing-audit";
   inputSchema: {
     type: "object";
-    properties: Record<string, Record<string, unknown>>;
+    properties: Record<string, JSONObject>;
     required?: string[];
     additionalProperties?: boolean;
   };
@@ -970,10 +974,10 @@ MCP_TOOL_DEFINITIONS.push(
     name: "amp_api_catalog", category: "native-amp",
     description: "Browse the bundled AMP operation catalog offline. Supply an exact operation to get the native parameter names, types, optional fields, enum values, return type, route and execution policy.",
     inputSchema: { type: "object", properties: {
-      operation: { type: "string", enum: AMP_OPERATIONS },
-      contract: { type: "string", enum: AMP_CONTRACT_PROFILES, default: "bundled", description: "Select the parameter signatures to inspect." },
+      operation: { type: "string", enum: [...AMP_OPERATIONS], "x-mcp-header": "Operation" },
+      contract: { type: "string", enum: [...AMP_CONTRACT_PROFILES], default: "bundled", description: "Select the parameter signatures to inspect." },
       module: { type: "string", enum: [...new Set(AMP_OPERATIONS.map(operation => operation.split('/')[0]))] },
-      area: { type: "string", enum: NATIVE_AREAS },
+      area: { type: "string", enum: [...NATIVE_AREAS] },
       access: { type: "string", enum: ["read", "restricted", "write", "client"] },
     } },
   },
@@ -981,8 +985,8 @@ MCP_TOOL_DEFINITIONS.push(
     name: "amp_api_call", category: "native-amp",
     description: "Validate one declared AMP operation offline by default. Use amp_api_catalog for the parameter contract. To execute, set dryRun to false. Writes need a launcher grant and confirm equal to the exact operation name. Client-only methods cannot execute here. Never supply secrets.",
     inputSchema: { type: "object", properties: {
-      operation: { type: "string", enum: AMP_OPERATIONS },
-      contract: { type: "string", enum: AMP_CONTRACT_PROFILES, default: "bundled", description: "Explicit signature selection from the catalog. Does not grant access." },
+      operation: { type: "string", enum: [...AMP_OPERATIONS], "x-mcp-header": "Operation" },
+      contract: { type: "string", enum: [...AMP_CONTRACT_PROFILES], default: "bundled", description: "Explicit signature selection from the catalog. Does not grant access." },
       parameters: { type: "object", description: "Case-sensitive named parameters declared for this operation. Omit for no-argument methods." },
       instanceId: { type: "string", minLength: 1, maxLength: 256, description: "Optional ADS instance route for supported methods. Omit to address the configured controller." },
       dryRun: { type: "boolean", default: true },

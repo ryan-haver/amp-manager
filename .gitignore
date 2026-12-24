@@ -330,6 +330,7 @@ docs/*
 !docs/03_ARCHITECTURE.md
 !docs/27_DEPLOYMENT_GUIDE.md
 !docs/28_QUICK_START.md
+!docs/MCP_V2.md
 !docs/MCP_TOOLS_REFERENCE.md
 !docs/AMP_API_COVERAGE.md
 !docs/AMP_API_GUIDE.md

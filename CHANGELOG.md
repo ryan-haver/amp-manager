@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.0.0] - 2026-12-21
+## [4.0.0] - 2026-12-23
 
 Initial public release of **AMP Manager**, a TypeScript MCP stdio server monorepo for CubeCoders AMP.
 
@@ -20,11 +20,17 @@ Initial public release of **AMP Manager**, a TypeScript MCP stdio server monorep
   - `@amp-manager/orchestrator`: `AdapterRegistry`, persistent `ActionLedger` with encrypted configuration rollback snapshots, 7-stage transactional `DeploymentPipeline` / `RemoteDeployment` with automatic rollback, `AcceptanceRunner`, and static/runtime `AmpRuntimeBisector`.
   - `@amp-manager/mcp-server`: 26 Agent-First MCP stdio tools (including `amp_api_catalog` and `amp_api_call`), 4 MCP resources, and 4 MCP prompts.
 
+### MCP 2.x Protocol
+
+- Built on the MCP TypeScript SDK 2.5.0. The same stdio command accepts `2026-07-28` discovery and legacy `initialize`, so existing clients keep working.
+- [MCP 2.x workflows](docs/MCP_V2.md): structured results alongside the JSON text, audit links, tool annotations, private cache hints, resource templates and subscriptions, completions, signed form replies, four skills, progress, and cancellable background reads.
+- Applications can opt into OpenTelemetry and embed an authenticated Streamable HTTP handler. Neither is enabled by default.
+
 ### Security, Reliability & Verification
 
 - **Source-safe AMP error handling:** Raw AMP provider diagnostics and response bodies are withheld from `AmpApiError.message`, `AmpApiError.details`, password login parse failures, MCP tool responses, sync errors, deployment stages, runtime bisection recovery, and CLI reports; `Core/Login` refusals classify into a closed set of fixed labels (`classifyLoginFailure`), and local `amp_create_instance` GUID guidance remains actionable.
 - **Credentials & encrypted rollback:** External `AMP_CREDENTIALS_SECRET` is required for `CredentialVault` and encrypted configuration rollback snapshots (no machine-derived keys); legacy plaintext snapshot migration is provided via `scripts/migrate-history.mjs`.
-- **100% per-file V8 source coverage gates:** `npm run verify:offline` enforces 100% line/function/branch/statement coverage across all 63 workspace files, 65 operator/lab/Docker scripts, and 15 optional Mineflayer bot files, plus 128 MiB backup and 134 MB AMP transfer memory checks under a 64 MiB V8 heap limit.
+- **100% per-file V8 source coverage gates:** `npm run verify:offline` enforces 100% line/function/branch/statement coverage across all 69 workspace files, 65 operator/lab/Docker scripts, and 15 optional Mineflayer bot files, plus 128 MiB backup and 134 MB AMP transfer memory checks under a 64 MiB V8 heap limit.
 - **Cross-platform CI & launcher gates:** GitHub Actions verifies Windows/Linux × Node 22/24, 100% Python branch coverage on both `scripts/amp-lab.py` and `scripts/amp-docker-runtime.py` under `shell: bash`, 100% Windows Pester command coverage (`scripts/check-launcher-coverage.ps1`), root + optional bot `npm audit` (0 advisories, Vite `^8.4.4`), and multi-arch (`linux/amd64`, `linux/arm64`) non-root Alpine Docker images.
 
 ### Operator Notes

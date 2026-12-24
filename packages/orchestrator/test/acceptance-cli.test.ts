@@ -214,7 +214,7 @@ it.each([
     expect(fs.readFileSync(resolve("world/save.dat"), "utf8")).toBe("world"); expect(state).toBe("Stopped"); expect(fs.statSync(resolve("world/required-empty")).isDirectory()).toBe(true); expect(fs.existsSync(resolve("world/startup-empty"))).toBe(false);
   } finally {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -276,6 +276,6 @@ it("withholds AMP provider diagnostics in doctor --live and acceptance --recover
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

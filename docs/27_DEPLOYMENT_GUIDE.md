@@ -6,6 +6,8 @@ See [current release evidence](RELEASE_EVIDENCE.md) for remediation status, supp
 
 Use Node.js 24 LTS. Run `npm ci` to install dependencies and `npm run verify:offline` to exercise the local checks. Launch `node packages/mcp-server/dist/index.js` from your MCP client over stdio. The application reads environment variables from its parent. To load an env file explicitly, put Node's `--env-file=/absolute/path/.env.mcp` before the script argument.
 
+After upgrading, restart the MCP process in the host. See the [MCP 2.x guide](MCP_V2.md) for discovery, subscriptions, task lifetimes, optional tracing and the library-only HTTP adapter. The image launches stdio and requires no inbound port.
+
 Set `AMP_API_URL` and `AMP_USERNAME` for fleet operations. Supply one of `AMP_PASSWORD` or `AMP_SERVICE_LOGIN_TOKEN` through the launcher. A service token must be the UUID alone. Use verified HTTPS outside loopback fixtures. Bearer header sessions are the default; set `AMP_SESSION_TRANSPORT=legacy-body` only for older controllers that require the deprecated JSON `SESSIONID` body field. The MCP server, Compose and the remote recovery storage command accept the same environment. The [diagnostic commands](AMP_API_GUIDE.md#use-an-approved-service-login) require an explicit `--service-login` for live service checks.
 
 Set `AMP_STATE_DIR` to persistent writable storage. Its default is `~/.amp-manager`. Restrict permissions to the account running the manager. In containers this directory is `/data`. Persist it with a volume. No HTTP port needs to be published.
@@ -118,7 +120,7 @@ Persistent configuration snapshots require `AMP_CREDENTIALS_SECRET`; history sto
 
 `docker build --target runtime -t amp-manager:local .` builds the core runtime. `docker compose run --rm -T mcp-server` starts the stdio service using environment values from the shell or Compose `.env`. The sample mounts `./workspace` at `/workspace` and a named state volume at `/data`; grant the non-root container user access to mounted files.
 
-`node scripts/mcp-smoke.mjs --docker amp-manager:local` checks initialize, tool/resource/prompt lists, schema validation and missing-AMP failure behavior. There is no PowerShell health check or background HTTP service.
+From the host checkout with development dependencies installed, run `node scripts/mcp-smoke.mjs --docker amp-manager:local`. It starts isolated containers for `2026-07-28` discovery and legacy initialization. Both runs check tool calls, resource reads, prompt rendering, validation, missing-AMP errors and save recovery. No HTTP port or AMP credentials are needed.
 
 The optional `with-bots` target installs a separately locked Mineflayer tree. Its uuid override pins the compatible CommonJS 11.1.1 release to remove inherited security advisories; import checks cover Mineflayer, legacy Forge handshake loading and authentication-client construction. Actual Microsoft authentication and modern Forge/NeoForge support are not certified by import tests.
 

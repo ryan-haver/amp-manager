@@ -89,6 +89,10 @@ export class ActionLedger {
   private readonly secretStore: SecretRecoveryStore;
   /** Entries the running transaction created or changed: the only pins it has to bring in line. */
   private readonly touched = new Set<string>();
+  private revision = 0;
+
+  /** Local commit counter for invalidating readers without exposing any recovery data. */
+  public get changeRevision(): number { return this.revision; }
 
   constructor(historyFilePath?: string, maxEntries = 1000) {
     this.historyFilePath = historyFilePath
@@ -194,6 +198,7 @@ export class ActionLedger {
       const encrypt = this.canEncryptSnapshots();
       for (const entry of this.entries) { this.redactEntry(entry); if (encrypt) this.encryptSnapshot(entry); }
       this.persistToDisk(committed);
+      if (this.touched.size > 0) this.revision++;
       return value;
     } catch (err) { this.entries = previous; throw err; }
     finally { this.touched.clear(); release(); }

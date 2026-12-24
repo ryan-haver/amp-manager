@@ -17,7 +17,7 @@ export { AMP_OPERATIONS, AMP_OPERATION_ENUMS, AMP_CONTRACT_PROFILES, AMP_REVISED
   type AmpFolderUploadFile, type AmpOperationInfo, type AmpParameters, type AmpResult } from "./operations.js";
 export { prepareAmpOperation, type PreparedAmpOperation } from "./native-request.js";
 export { ampParameterSchema } from "./parameter-schema.js";
-export { boundedFetch } from "./http-budget.js";
+export { boundedFetch, withHttpReadSignal } from "./http-budget.js";
 import type {
   AmpAppState,
   AmpBackupItem,

@@ -1,6 +1,6 @@
 # AMP Manager
 
-A multi-game **Model Context Protocol (MCP)** stdio server and TypeScript SDK for **CubeCoders AMP**.
+A multi-game **Model Context Protocol (MCP)** stdio server and TypeScript SDK for **CubeCoders AMP**. The command line uses **stdio**; trusted applications can also embed an [authenticated Streamable HTTP handler](docs/MCP_V2.md#optional-streamable-http).
 
 Manage game server fleets, analyze crash logs, safely edit configuration files, take checksum-verified backups, delta-sync mods and plugins, and run transactional deployments with automatic rollback across any game hosted in AMP.
 
@@ -27,6 +27,8 @@ Multi-architecture images (`linux/amd64` and `linux/arm64`) are published to Git
 ```sh
 docker pull ghcr.io/ryan-haver/amp-manager:latest
 ```
+
+Use a version tag such as `:4.0.0` instead of `:latest` to stay on one release.
 
 Configure your MCP client (Claude Desktop, Cursor, Windsurf, etc.) to launch the container over stdio:
 
@@ -98,6 +100,7 @@ Configure your MCP client to launch Node directly (avoid `npm run` in MCP config
 
 AMP Manager exposes **26 MCP tools**, **4 MCP resources** (`amp://instances`, `amp://adapters`, `amp://profiles`, `amp://history`), and **4 MCP prompts** (`triage-crash`, `safe-mod-upgrade`, `clone-staging-to-prod`, `tune-server-performance`):
 
+- **MCP 2.x Protocol:** Structured results, tool safety annotations, progress, cancellation, live resource updates, guided prompts, four verified skills and optional background reads. The same stdio command serves `2026-07-28` clients and older ones that send `initialize`. See the [MCP 2.x guide](docs/MCP_V2.md).
 - **Fleet & Lifecycle:** List, create, start, stop, restart, suspend, monitor, schedule, and run console commands across AMP instances.
 - **Native AMP API Access:** `amp_api_catalog` inspects schemas and permissions for 229 typed AMP operations offline; `amp_api_call` previews requests by default and gates live execution behind explicit `AMP_NATIVE_OPERATIONS` grants and write confirmation.
 - **Diagnostics & Crash Triage:** Multi-game log analyzer covering 15 error categories (mixins, missing dependencies, Unreal crashes, Harmony patches, OOM, port conflicts, save corruption), dual client+server correlation, and static or staging runtime crash bisection (`bisect_crashing_mods`).
@@ -134,6 +137,7 @@ npm run verify:offline
 | --- | --- |
 | [Quick Start](docs/28_QUICK_START.md) | Setup, storage layouts, and staging profile checks |
 | [MCP Tool Reference](docs/MCP_TOOLS_REFERENCE.md) | Generated reference for all 26 tools, schemas, and parameters |
+| [MCP 2.x Guide](docs/MCP_V2.md) | Protocol features, background reads, subscriptions, tracing and the embeddable HTTP handler |
 | [Deployment, Migration & Recovery](docs/27_DEPLOYMENT_GUIDE.md) | Production deployment, upgrades, config limits, and failure recovery |
 | [Architecture](docs/03_ARCHITECTURE.md) | Monorepo packages, adapter contracts, and data flow |
 | [Native AMP API Guide](docs/AMP_API_GUIDE.md) | `amp_api_catalog`, `amp_api_call`, service logins, and offline spec checks |

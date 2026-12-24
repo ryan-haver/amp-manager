@@ -1096,7 +1096,7 @@ afterEach(async () => {
   server.close();
   server.closeAllConnections();
   await closed;
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   expect(unexpected).toEqual([]);
 });
 

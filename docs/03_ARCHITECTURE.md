@@ -1,9 +1,9 @@
 # Architecture
 
-The active runtime is a Node.js/TypeScript workspace monorepo. There is no FastAPI service, database daemon, HTTP management API, or mandatory PowerShell runtime.
+The active runtime is a Node.js/TypeScript workspace monorepo. The default stdio server runs without a web listener, database daemon or PowerShell runtime.
 
 ```text
-MCP client --stdio--> mcp-server
+MCP client --stdio--> mcp-server <--- optional authenticated HTTPS host
                        | schemas, validation, durable operation admission
                        +--> amp-client --> AMP HTTPS API
                        +--> orchestrator --> adapter registry / deployment / ledger
@@ -11,6 +11,12 @@ MCP client --stdio--> mcp-server
                        +--> diagnostics --> logs / network probes
                        +--> adapters --> Minecraft / Steam UE / BepInEx / Source / generic
 ```
+
+## MCP boundary
+
+The [SDK 2.x protocol layer](MCP_V2.md) registers tools from the same JSON schemas used by the direct dispatcher. It exposes resources, templates, completion, guided prompts and four in-memory workflow skills. A stdio pipe owns one dispatcher. An embedded HTTP handler creates a fresh protocol server per request and scopes task receipts, event subscriptions and signed continuations to one trusted operator.
+
+Only selected read operations support background execution. A task receipt expires in memory. Durable action history and recovery continue to use the ledger. No prompt, skill, cancellation or HTTP scope overrides the underlying AMP and filesystem checks.
 
 ## Native API contracts
 

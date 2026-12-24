@@ -6,7 +6,7 @@ const state = fs.mkdtempSync(path.join(os.tmpdir(), "amp-test-state-"));
 // A developer's service environment must not select a real controller, profile store
 // or storage budget for fixture tests and the CLI subprocesses they start.
 const keys = ["AMP_STATE_DIR", "AMP_PROFILES_PATH", "AMP_API_URL", "AMP_USERNAME", "AMP_PASSWORD", "AMP_SESSION_TRANSPORT", "AMP_SERVICE_LOGIN_TOKEN",
-  "AMP_CREDENTIALS_SECRET", "AMP_TRUSTED_ROOTS", "AMP_REMOTE_WORKING_BYTES", "AMP_INSTANCES_FILE", "AMP_NATIVE_OPERATIONS"];
+  "AMP_CREDENTIALS_SECRET", "AMP_TRUSTED_ROOTS", "AMP_REMOTE_WORKING_BYTES", "AMP_INSTANCES_FILE", "AMP_NATIVE_OPERATIONS", "AMP_MCP_OTEL"];
 const inherited = keys.map(key => [key, process.env[key]] as const);
 for (const key of keys) delete process.env[key];
 process.env.AMP_STATE_DIR = state;

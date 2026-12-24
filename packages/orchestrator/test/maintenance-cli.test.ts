@@ -20,7 +20,7 @@ describe("maintenance CLI scripts (review #17)", () => {
     env = { ...process.env, AMP_STATE_DIR: path.join(root, "state"), AMP_PROFILES_PATH: path.join(root, "profiles.json") };
     for (const name of ["AMP_API_URL", "AMP_USERNAME", "AMP_PASSWORD", "AMP_SERVICE_LOGIN_TOKEN"]) delete env[name];
   });
-  afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+  afterEach(() => { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   async function run(script: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
     if (script.startsWith("scripts/") && process.env.AMP_TEST_SCRIPT_COVERAGE === "1") {

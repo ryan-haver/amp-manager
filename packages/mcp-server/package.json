@@ -28,9 +28,14 @@
     "@amp-manager/orchestrator": "4.0.0",
     "@amp-manager/sync-engine": "4.0.0",
     "@amp-manager/types": "4.0.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/ext-tasks": "^0.2.3",
+    "@modelcontextprotocol/server": "^2.5.0",
     "ajv": "^8.20.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@opentelemetry/api": "~1.9.1"
   },
   "private": true,
   "license": "MIT"
