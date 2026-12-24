@@ -113,7 +113,7 @@ jobs:
         docker buildx imagetools create "${tags[@]}" "$amd64_digest" "$arm64_digest"
         printf '%s\n' "commit=$GITHUB_SHA" "amd64=$amd64_digest" "arm64=$arm64_digest" > release-evidence.txt
         cat release-evidence.txt >> "$GITHUB_STEP_SUMMARY"
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       if: github.event_name != 'pull_request'
       with:
         name: release-evidence-${{ github.sha }}
