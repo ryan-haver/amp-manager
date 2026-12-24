@@ -58,7 +58,7 @@ jobs:
           type=raw,value=latest,enable={{is_default_branch}}
 
     - name: Build Docker image for testing
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         load: true
@@ -75,7 +75,7 @@ jobs:
       run: node scripts/mcp-smoke.mjs --docker amp-manager:test
 
     - name: Build ARM64 image for testing
-      uses: docker/build-push-action@v5
+      uses: docker/build-push-action@v7
       with:
         context: .
         platforms: linux/arm64
