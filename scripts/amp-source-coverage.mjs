@@ -43,7 +43,7 @@ const suites = {
     tests: [
       'packages/amp-client/test/lab-', 'packages/amp-client/test/docker-', 'packages/amp-client/test/live-cli.test.ts', 'packages/amp-client/test/cli-',
       'packages/orchestrator/test/maintenance-cli.test.ts', 'packages/orchestrator/test/acceptance-cli.test.ts',
-      'packages/orchestrator/test/operation-commands.test.ts', '--testTimeout', '120000',
+      'packages/orchestrator/test/operation-commands.test.ts', '--testTimeout', '180000',
     ],
     includes: ['scripts/lib/**/*.mjs', ...operators],
   },

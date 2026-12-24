@@ -13,6 +13,8 @@ Installation can require the package registry. Once dependencies are installed, 
 
 Configure your MCP client to launch `node /absolute/path/to/amp-manager/packages/mcp-server/dist/index.js` as shown in the [README](../README.md). Launch Node directly because npm prints a banner on the stdio channel used for JSON-RPC. No AMP connection is needed to inspect local files.
 
+Use `npm run test:stdio` to exercise modern and legacy clients. The [MCP 2.x guide](MCP_V2.md) shows how to request a local AMP contract and use skills, prompts, progress and background reads.
+
 Keep `AMP_STATE_DIR` on private persistent storage. Set an external `AMP_CREDENTIALS_SECRET` before writing configuration changes that require encrypted recovery. Use `inspect_config` first, then preview `patch_config` with `dryRun: true`. Read [deployment and recovery](27_DEPLOYMENT_GUIDE.md) before changing game files.
 
 To explore the AMP API offline, call `amp_api_catalog` with `{"operation":"Core/GetTasks"}`. Use the same arguments with `amp_api_call` to preview the request. See the [native API guide](AMP_API_GUIDE.md) for execution permissions and the [coverage matrix](AMP_API_COVERAGE.md) for supported methods.

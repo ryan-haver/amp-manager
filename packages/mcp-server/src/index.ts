@@ -14,16 +14,11 @@ import { Ajv } from "ajv";
 import { nativeGrants } from "./native-policy.js";
 import { executeNativeOperation, listNativeOperations, planNativeOperation } from "./native-tools.js";
 import { fileURLToPath } from "node:url";
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  CallToolRequestSchema,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  ReadResourceRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import type { SdkLogger, Server } from "@modelcontextprotocol/server";
+import { createProtocolHost } from "./protocol.js";
+import { bindHttp, type AmpMcpHttpOptions } from "./http.js";
+import { describeTool, type DescribedTool } from "./tool-metadata.js";
+import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import type {
   ActionHistoryEntry,
   ActionStatus,
@@ -80,6 +75,7 @@ import {
   typesMod,
 } from "./workspace-loader.js";
 import {
+  AMP_MCP_DISCOVERY_VERSION,
   buildWorkflowPromptMessages,
   MCP_PROMPT_DEFINITIONS,
   MCP_RESOURCE_DEFINITIONS,
@@ -88,7 +84,6 @@ import {
   type McpPromptDefinition,
   type McpPromptMessage,
   type McpResourceDefinition,
-  type McpToolDefinition,
 } from "./schemas.js";
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -145,7 +140,10 @@ const {
   DeploymentPipeline,
 } = orchestratorMod;
 
+export type { AmpMcpHttpOptions } from "./http.js";
+export { MCP_OUTPUT_SCHEMA } from "./tool-metadata.js";
 export {
+  AMP_MCP_DISCOVERY_VERSION,
   buildWorkflowPromptMessages,
   MCP_PROMPT_DEFINITIONS,
   MCP_RESOURCE_DEFINITIONS,
@@ -163,6 +161,10 @@ export interface AmpMcpServerOptions {
   demoMode?: boolean;
   name?: string;
   version?: string;
+  /** Use a host-provided OpenTelemetry provider. No exporter is configured here. */
+  openTelemetry?: boolean;
+  /** Optional local sink for SDK diagnostics. Stdio hosts must keep stdout reserved for MCP. */
+  logger?: SdkLogger;
   ampClient?: AmpClientType;
   ampConfig?: AmpClientConfig;
   /** Exact extra AMP operations enabled for this server. An empty list overrides launcher grants. */
@@ -207,8 +209,8 @@ export interface GetPromptResponse {
   messages: McpPromptMessage[];
 }
 
-export type ToolListResult = McpToolDefinition[] & {
-  tools: McpToolDefinition[];
+export type ToolListResult = DescribedTool[] & {
+  tools: DescribedTool[];
 };
 
 export type ResourceListResult = McpResourceDefinition[] & {
@@ -221,8 +223,22 @@ export type PromptListResult = McpPromptDefinition[] & {
 
 export type McpCallToolEnvelope<T = unknown> = McpToolResponse<T> & {
   content: Array<{ type: "text"; text: string }>;
+  readonly structuredContent: McpToolResponse<T>;
   isError: boolean;
 };
+
+/** Request-local hooks. A cancelled read stops at the next safe boundary. */
+export interface AmpToolExecution {
+  signal?: AbortSignal;
+  progress?: (percent: number, message: string) => Promise<void>;
+  onInstanceMutation?: () => void;
+}
+
+async function checkpoint(execution: AmpToolExecution, percent: number, message: string) {
+  execution.signal?.throwIfAborted();
+  await execution.progress?.(percent, message);
+  execution.signal?.throwIfAborted();
+}
 
 const DEFAULT_FALLBACK_INSTANCES: AmpInstance[] = [
   {
@@ -669,6 +685,11 @@ export interface UnresolvedToolRequest {
 function attachMcpContent<T>(response: McpToolResponse<T>): McpCallToolEnvelope<T> {
   const serialized = JSON.stringify(response, null, 2);
   const envelope = response as McpCallToolEnvelope<T>;
+  // Use the exact same JSON projection for both views, including any redactions.
+  Object.defineProperty(envelope, "structuredContent", {
+    get: () => JSON.parse(serialized),
+    enumerable: false,
+  });
   Object.defineProperty(envelope, "content", {
     value: [{ type: "text" as const, text: serialized }],
     enumerable: false,
@@ -684,7 +705,7 @@ function attachMcpContent<T>(response: McpToolResponse<T>): McpCallToolEnvelope<
 
 /**
  * Dispatcher for the MCP tools, resources and prompts.
- * Can be invoked directly in tests or bound to a `@modelcontextprotocol/sdk` Server.
+ * Can be invoked directly in tests or bound to an MCP protocol server.
  */
 export class AmpMcpDispatcher {
   public readonly adapterRegistry: AdapterRegistryType;
@@ -789,7 +810,7 @@ export class AmpMcpDispatcher {
    * Lists canonical MCP tool definitions with their JSON schemas.
    */
   public listTools(): ToolListResult {
-    const cloned = MCP_TOOL_DEFINITIONS.map((t) => structuredClone(t));
+    const cloned = structuredClone(MCP_TOOL_DEFINITIONS.map(describeTool));
     const result = cloned as ToolListResult;
     Object.defineProperty(result, "tools", {
       value: cloned,
@@ -944,16 +965,19 @@ export class AmpMcpDispatcher {
    */
   public async callTool<T = unknown>(
     name: string,
-    args: Record<string, unknown> = {}
+    args: Record<string, unknown> = {},
+    execution: AmpToolExecution = {}
   ): Promise<McpCallToolEnvelope<T>> {
-    return syncEngineMod.withOperationContext(() => this.dispatchTool<T>(name, args));
+    execution.signal?.throwIfAborted();
+    return syncEngineMod.withOperationContext(() => this.dispatchTool<T>(name, args, execution));
   }
 
   private async dispatchTool<T = unknown>(
     name: string,
-    args: Record<string, unknown> = {}
+    args: Record<string, unknown>,
+    execution: AmpToolExecution
   ): Promise<McpCallToolEnvelope<T>> {
-    const canonicalName = V3_TOOL_ALIASES[name] ?? name;
+    const canonicalName = Object.hasOwn(V3_TOOL_ALIASES, name) ? V3_TOOL_ALIASES[name] : name;
     let operationId: string | undefined;
     const releases: Array<() => void> = [];
     try {
@@ -966,6 +990,8 @@ export class AmpMcpDispatcher {
         ? planNativeOperation(args, this.nativeOperations, Boolean(this.ampClient) && !this.demoMode) : undefined;
       // Mutability is decided per call: a console poll or a schedule listing takes no lock and writes no ledger row.
       const mutating = native ? native.write && !native.preview : this.isMutatingCall(canonicalName, args);
+      if (execution.progress) await checkpoint(execution, 10, "Validated request");
+      execution.signal?.throwIfAborted();
       if (native && mutating) {
         // A controller operation may address instances by name, GUID, group or datastore.
         // The parent lease excludes all instance mutations, including deployments and recovery.
@@ -1014,6 +1040,11 @@ export class AmpMcpDispatcher {
           description: `Requested ${native?.info.operation ?? canonicalName}`, status: "pending",
           details: { tool: canonicalName, kind: TOOL_REQUEST_KIND, pid: process.pid, hostname: os.hostname(),
             ...(native ? { operation: native.info.operation, contract: native.contract } : {}) } }).actionId;
+        // From this point a write may have reached AMP. Finish the transaction
+        // and its recovery records even if the caller disconnects.
+        if (native || canonicalName.startsWith("amp_") || ["deploy_pipeline", "rollback_action", "bisect_crashing_mods"].includes(canonicalName)) {
+          execution.onInstanceMutation?.();
+        }
       }
       let response: McpToolResponse<unknown>;
 
@@ -1046,7 +1077,7 @@ export class AmpMcpDispatcher {
 
         // B. Universal Diagnostics, Logs & Health Probe Tools (4)
         case "diagnose_instance":
-          response = await this.handleDiagnoseInstance(args);
+          response = await this.handleDiagnoseInstance(args, execution);
           break;
         case "analyze_logs":
           response = await this.handleAnalyzeLogs(args);
@@ -1060,7 +1091,7 @@ export class AmpMcpDispatcher {
 
         // C. Mod, Plugin & Configuration Management Tools (6)
         case "scan_mods_and_plugins":
-          response = await this.handleScanModsAndPlugins(args);
+          response = await this.handleScanModsAndPlugins(args, execution);
           break;
         case "detect_conflicts":
           response = await this.handleDetectConflicts(args);
@@ -1069,7 +1100,7 @@ export class AmpMcpDispatcher {
           response = await this.handleResolveConflicts(args);
           break;
         case "check_mod_updates":
-          response = await this.handleCheckModUpdates(args);
+          response = await this.handleCheckModUpdates(args, execution);
           break;
         case "inspect_config":
           response = await this.handleInspectConfig(args);
@@ -1097,7 +1128,7 @@ export class AmpMcpDispatcher {
           response = await this.handleBisectCrashingMods(args);
           break;
         case "cross_version_check":
-          response = await this.handleCrossVersionCheck(args);
+          response = await this.handleCrossVersionCheck(args, execution);
           break;
         case "get_action_history":
           response = await this.handleGetActionHistory(args);
@@ -1131,6 +1162,7 @@ export class AmpMcpDispatcher {
       return attachMcpContent(response as McpToolResponse<T>);
     } catch (err) {
       if (operationId) this.actionLedger.updateActionStatus(operationId, "failure");
+      else execution.signal?.throwIfAborted();
       const errorMsg = ampClientMod.publicErrorMessage(err);
       const errorResponse = createMcpResponse<unknown>({
         ok: false,
@@ -2018,7 +2050,7 @@ export class AmpMcpDispatcher {
   // ==========================================================================
 
   private async handleDiagnoseInstance(
-    args: Record<string, unknown>
+    args: Record<string, unknown>, execution: AmpToolExecution
   ): Promise<McpToolResponse> {
     const instanceId =
       typeof args.instanceId === "string" ? args.instanceId : undefined;
@@ -2075,6 +2107,7 @@ export class AmpMcpDispatcher {
       logContent: rawLogContent,
     });
 
+    await checkpoint(execution, 30, "Selected game adapter");
     const logReport: LogAnalysisReport | null =
       rawLogContent !== undefined
         ? adapter.parseLogs(
@@ -2084,11 +2117,13 @@ export class AmpMcpDispatcher {
           )
         : null;
 
+    await checkpoint(execution, 45, "Checking mod conflicts");
     const conflictReport: ConflictReport | null =
       modsDir && fs.existsSync(modsDir)
         ? await adapter.detectConflicts(modsDir)
         : null;
 
+    await checkpoint(execution, 65, "Checking saves and configuration");
     const saveValidation: {
       valid: boolean;
       issues: string[];
@@ -2134,6 +2169,7 @@ export class AmpMcpDispatcher {
       }
     }
 
+    await checkpoint(execution, 90, "Recording diagnosis");
     const ledgerEntry = this.actionLedger.recordAction({
       type: "diagnose",
       instanceId: instanceId ?? profile?.amp?.instanceId,
@@ -2473,7 +2509,7 @@ export class AmpMcpDispatcher {
   // ==========================================================================
 
   private async handleScanModsAndPlugins(
-    args: Record<string, unknown>
+    args: Record<string, unknown>, execution: AmpToolExecution
   ): Promise<McpToolResponse> {
     const modsDir = String(args.modsDir);
     const remoteModsDir =
@@ -2490,11 +2526,14 @@ export class AmpMcpDispatcher {
       modsDir,
     });
 
+    await checkpoint(execution, 25, "Scanning local mods");
     const localReport = await adapter.detectConflicts(modsDir);
+    await checkpoint(execution, 55, "Scanned local mods");
     let parity: ReturnType<typeof compareModInventories> | null = null;
 
     if (remoteModsDir) {
       const remoteReport = await adapter.detectConflicts(remoteModsDir);
+      await checkpoint(execution, 80, "Comparing inventories");
       parity = compareModInventories(localReport.mods, remoteReport.mods, remoteModsDir);
     }
 
@@ -2783,7 +2822,7 @@ export class AmpMcpDispatcher {
   }
 
   private async handleCheckModUpdates(
-    args: Record<string, unknown>
+    args: Record<string, unknown>, execution: AmpToolExecution
   ): Promise<McpToolResponse> {
     const modsDir =
       typeof args.modsDir === "string" ? args.modsDir.trim() : undefined;
@@ -2799,6 +2838,7 @@ export class AmpMcpDispatcher {
       modsDir,
     });
 
+    await checkpoint(execution, 25, "Collecting mod metadata");
     let modsList: ModOrPluginMetadata[] = [];
     if (Array.isArray(args.mods)) {
       modsList = args.mods as ModOrPluginMetadata[];
@@ -2809,15 +2849,17 @@ export class AmpMcpDispatcher {
 
     let updates: Array<ModUpdateResult & { status: ModUpdateStatus }> = [];
 
+    await checkpoint(execution, 50, "Checking update availability");
     const lookupSupported = (adapter.id !== "generic-amp" || Object.hasOwn(adapter, "checkModUpdates")) && typeof adapter.checkModUpdates === "function";
     if (lookupSupported && modsList.length > 0) {
-      try {
-        updates = (await adapter.checkModUpdates!(modsList, gameVersion)).map((u) => verifiedUpdateResult(u, adapter.id));
-      } catch (err) { throw err; }
+      const check = adapter.checkModUpdates!.bind(adapter);
+      const results = await ampClientMod.withHttpReadSignal(execution.signal, () => check(modsList, gameVersion));
+      updates = results.map(u => verifiedUpdateResult(u, adapter.id));
     }
 
     // Only an answered lookup says anything about updates: "unknown", "error" and mods without a result are
     // unverified, never "no update".
+    await checkpoint(execution, 90, "Verifying update results");
     const verified = updates.filter((u) => u.status === "ok");
     const availableCount = verified.filter((u) => u.updateAvailable).length;
     const unknownCount = updates.filter((u) => u.status === "unknown").length;
@@ -3661,7 +3703,7 @@ export class AmpMcpDispatcher {
   }
 
   private async handleCrossVersionCheck(
-    args: Record<string, unknown>
+    args: Record<string, unknown>, execution: AmpToolExecution
   ): Promise<McpToolResponse> {
     const modsDir = String(args.modsDir);
 
@@ -3673,12 +3715,14 @@ export class AmpMcpDispatcher {
         ? (args.gameFamily as GameFamilyId)
         : undefined;
 
+    await checkpoint(execution, 25, "Checking version compatibility");
     const checkResult = await this.binarySearchTester.crossVersionCheck({
       modsDir,
       gameFamily: explicitFamily,
       targetVersions,
     });
 
+    await checkpoint(execution, 85, "Preparing compatibility report");
     const stagingOwner = this.profileByPath("localStagingMods", modsDir);
     const followUps = [
       ...this.backupSuggestionFor(stagingOwner, "Create a save backup before upgrading server version"),
@@ -3990,104 +4034,17 @@ export type AmpMcpServerInstance = Server & {
   startStdio: () => Promise<StdioServerTransport>;
 };
 
-/**
- * Creates and configures the Agent-First `@amp-manager/mcp-server` instance.
- * Binds the MCP tools, resources and prompts to the underlying `@modelcontextprotocol/sdk` Server
- * while also exposing `.dispatcher` and direct helper methods for programmatic/test invocation.
- */
+/** Embed authenticated modern Streamable HTTP without opening a network listener. */
+export function createAmpMcpHttpHandler(options: AmpMcpHttpOptions) {
+  return bindHttp(() => new AmpMcpDispatcher(options), options);
+}
+
+/** Create the protocol server and expose its dispatcher for programmatic use. */
 export function createAmpMcpServer(
   options?: AmpMcpServerOptions
 ): AmpMcpServerInstance {
   const dispatcher = new AmpMcpDispatcher(options);
-
-  const server = new Server(
-    {
-      name: options?.name ?? "@amp-manager/mcp-server",
-      version: options?.version ?? "4.0.0",
-    },
-    {
-      capabilities: {
-        tools: {},
-        resources: {},
-        prompts: {},
-      },
-    }
-  );
-
-  // 1. ListTools Handler
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const tools = dispatcher.listTools();
-    return {
-      tools: tools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: t.inputSchema,
-      })),
-    };
-  });
-
-  // 2. CallTool Handler
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const toolName = request.params.name;
-    const toolArgs =
-      (request.params.arguments as Record<string, unknown> | undefined) ?? {};
-    const result = await dispatcher.callTool(toolName, toolArgs);
-    return {
-      content: [
-        {
-          type: "text" as const,
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-      isError: !result.ok,
-    };
-  });
-
-  // 3. ListResources Handler
-  server.setRequestHandler(ListResourcesRequestSchema, async () => {
-    const resources = dispatcher.listResources();
-    return {
-      resources: resources.map((r) => ({
-        uri: r.uri,
-        name: r.name,
-        description: r.description,
-        mimeType: r.mimeType,
-      })),
-    };
-  });
-
-  // 4. ReadResource Handler
-  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-    const res = await dispatcher.readResource(request.params.uri);
-    return {
-      contents: res.contents,
-    };
-  });
-
-  // 5. ListPrompts Handler
-  server.setRequestHandler(ListPromptsRequestSchema, async () => {
-    const prompts = dispatcher.listPrompts();
-    return {
-      prompts: prompts.map((p) => ({
-        name: p.name,
-        description: p.description,
-        arguments: p.arguments,
-      })),
-    };
-  });
-
-  // 6. GetPrompt Handler
-  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
-    const promptResult = dispatcher.getPrompt(
-      request.params.name,
-      (request.params.arguments as Record<string, string> | undefined) ?? {}
-    );
-    return {
-      description: promptResult.description,
-      messages: promptResult.messages,
-    };
-  });
-
+  const server = createProtocolHost(dispatcher, options).server;
   const enhanced = server as AmpMcpServerInstance;
   enhanced.server = server;
   enhanced.dispatcher = dispatcher;
@@ -4097,9 +4054,21 @@ export function createAmpMcpServer(
   enhanced.readResource = dispatcher.readResource.bind(dispatcher);
   enhanced.listPrompts = dispatcher.listPrompts.bind(dispatcher);
   enhanced.getPrompt = dispatcher.getPrompt.bind(dispatcher);
+  let stdio: StdioServerHandle | undefined;
+  const close = server.close.bind(server);
+  // Before the opening message the SDK owns the pipe but hasn't connected a server yet.
+  enhanced.close = () => server.transport || !stdio ? close() : stdio.close();
   enhanced.startStdio = async () => {
+    if (stdio || server.transport) throw new Error("AMP MCP server already started");
     const transport = new StdioServerTransport();
-    await server.connect(transport);
+    let first = true;
+    stdio = serveStdio(() => {
+      // A client can probe with server/discover and then switch to initialize on
+      // the same pipe. Give the fallback a fresh protocol instance, sharing AMP state.
+      if (!first) enhanced.server = createProtocolHost(dispatcher, options).server;
+      first = false;
+      return enhanced.server;
+    }, { transport });
     return transport;
   };
 
@@ -4107,7 +4076,7 @@ export function createAmpMcpServer(
 }
 
 /**
- * Starts the AMP MCP Server over standard input/output (`StdioServerTransport`).
+ * Serve modern discovery and legacy initialization over the same stdio entry point.
  */
 export async function startStdioServer(
   options?: AmpMcpServerOptions
@@ -4273,6 +4242,13 @@ async function runCli(args: string[]): Promise<void> {
           ok: true,
           server: "@amp-manager/mcp-server",
           version: "4.0.0",
+          mcp: {
+            transport: "stdio",
+            discoveryVersion: AMP_MCP_DISCOVERY_VERSION,
+            legacyInitialize: true,
+            capabilities: mcp.getCapabilities(),
+            openTelemetry: process.env.AMP_MCP_OTEL === "1",
+          },
           toolsCount: tools.length,
           resourcesCount: resources.length,
           promptsCount: prompts.length,

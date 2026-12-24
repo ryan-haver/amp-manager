@@ -258,7 +258,7 @@ it.each([0, 1, 2])("uses only fixed deployment metadata requests with %i active 
     expect(requests.find(r => r.method === "ADSModule/GetProvisionArguments")?.data).toEqual({ ModuleName: "Minecraft" });
     expect(requests.every(r => !r.path.includes("/Servers/") && !/\/(?:GetConfig|GetSettingValues|GetUserInfo|Set|Install|Create)/.test(r.method))).toBe(true);
     expect(requests.at(-1)?.method).toBe("Core/Logout");
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 it("uses no instance route without an explicit target", async () => {

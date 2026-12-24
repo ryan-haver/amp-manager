@@ -11,7 +11,7 @@ COPY config/AMP_API_Spec.json ./config/
 COPY scripts/ ./scripts/
 COPY .github/workflows/ ./.github/workflows/
 COPY docs/MCP_TOOLS_REFERENCE.md docs/AMP_API_COVERAGE.md ./docs/
-# Parse the optional bot scripts and exercise the dependency-free helpers.
+# Keep the bot helpers in their CommonJS package scope during offline validation.
 COPY mineflayer-bot/package.json mineflayer-bot/*.js mineflayer-bot/*.cjs ./mineflayer-bot/
 COPY mineflayer-bot/lib/ ./mineflayer-bot/lib/
 RUN npm run verify:offline
@@ -19,7 +19,9 @@ RUN npm run verify:offline
 FROM build AS builder
 # The runtime needs only each workspace's package.json and dist/ (node_modules/@amp-manager/*
 # are symlinks into packages/), so sources, tests and compiler config are dropped here.
-RUN npm prune --omit=dev \
+# The Tasks extension declares the requester SDK as an optional peer. The
+# server imports only its core schemas. Leave the client and test tools out.
+RUN npm prune --omit=dev --omit=optional \
  && rm -rf packages/*/src packages/*/test packages/*/tsconfig.json \
            packages/adapters/*/src packages/adapters/*/test packages/adapters/*/tsconfig.json
 
@@ -36,7 +38,7 @@ COPY --chown=node:node config/*.example.json config/AMP_API_Spec.json ./config/
 COPY --chown=node:node scripts/ ./scripts/
 RUN mkdir -p /data /workspace && chown node:node /data /workspace
 USER node
-# stdio readiness is tested by a real MCP initialize/list-tools exchange in CI.
+# CI checks both MCP discovery and legacy initialization over stdio.
 HEALTHCHECK NONE
 CMD ["node", "packages/mcp-server/dist/index.js"]
 
